@@ -53,6 +53,23 @@ if [ ! -f "$ALPINE_ROOT/etc/pacman.conf" ]; then
 fi
 
 if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
+    # The generic Arch ARM image expects systemd-resolved. Acode runs the
+    # userspace under PRoot without systemd, so provide Android's active DNS.
+    if [ -L /etc/resolv.conf ] || [ ! -f /etc/resolv.conf ]; then
+        rm -f /etc/resolv.conf
+        : > /etc/resolv.conf
+        for property in net.dns1 net.dns2 net.dns3 net.dns4; do
+            dns_server=$(getprop "$property" 2>/dev/null)
+            case "$dns_server" in
+                *[!0-9a-fA-F:.]*|"") ;;
+                *) echo "nameserver $dns_server" >> /etc/resolv.conf ;;
+            esac
+        done
+        if [ ! -s /etc/resolv.conf ]; then
+            printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf
+        fi
+    fi
+
     if [ ! -d "$ALPINE_ROOT/etc/pacman.d/gnupg" ] || [ -z "$(find "$ALPINE_ROOT/etc/pacman.d/gnupg" -type f -print -quit 2>/dev/null)" ]; then
         pacman-key --init
         pacman-key --populate archlinuxarm
