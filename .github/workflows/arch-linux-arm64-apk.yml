@@ -1,0 +1,121 @@
+name: Arch Linux ARM Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - feature/arch-arm64-full-rootfs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-arm64-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # GitHub-hosted ARM64 runner: prepare and validate the guest rootfs natively.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl unzip zip
+
+      - name: Download the complete official Arch Linux ARM rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p platforms/android/app/src/store/assets/alpine_assets/arm64
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz \
+            --output /tmp/ArchLinuxARM-aarch64-latest.tar.gz
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig \
+            --output /tmp/ArchLinuxARM-aarch64-latest.tar.gz.sig
+          gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 68B3537F39A313B3E574D06777193F152BDBE6A6
+          gpg --verify /tmp/ArchLinuxARM-aarch64-latest.tar.gz.sig /tmp/ArchLinuxARM-aarch64-latest.tar.gz
+          gzip -t /tmp/ArchLinuxARM-aarch64-latest.tar.gz
+          tar -tzf /tmp/ArchLinuxARM-aarch64-latest.tar.gz > /tmp/arch-rootfs-file-list.txt
+          grep -q '^./usr/bin/pacman$' /tmp/arch-rootfs-file-list.txt
+          grep -q '^./etc/pacman.conf$' /tmp/arch-rootfs-file-list.txt
+          install -m 0644 /tmp/ArchLinuxARM-aarch64-latest.tar.gz \
+            platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
+          sha256sum platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
+            | tee archlinuxarm-rootfs.sha256
+          echo "Official full rootfs archive:"
+          du -h platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
+
+      - name: Verify the Arch rootfs archive contents
+        run: |
+          set -euo pipefail
+          tar -tzf platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
+            | grep -E '^\./(usr/bin/pacman|etc/pacman.conf|usr/lib/ld-linux-aarch64.so.1)$'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npx vitest run
+
+      - name: Run TypeScript checks
+        run: npm run typecheck
+
+      - name: Set up JDK 26
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '26'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android platform and build tools
+        run: |
+          sdkmanager --licenses
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+          # SDK Manager names API 37's folder android-37.0; Gradle's
+          # compileSdk=37 lookup uses android-37 on some AGP paths.
+          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+
+      - name: Build paid, ad-SDK-free release APK
+        run: node dev/scripts/android.js p
+
+      - name: Verify APK embeds the complete Arch ARM rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
+          unzip -Z1 "$APK" | grep -q 'alpine_assets/arm64/alpine.rootfs$'
+          echo "APK size:"
+          du -h "$APK"
+          sha256sum "$APK" | tee apk.sha256
+
+      - name: Upload APK and rootfs checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: Acode-ArchLinuxARM-Android-APK
+          path: |
+            platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+            apk.sha256
+            archlinuxarm-rootfs.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

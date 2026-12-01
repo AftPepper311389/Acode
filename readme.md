@@ -18,7 +18,7 @@ Acode is a web app running in a native WebView shell, with its own native servic
 - Seamlessly modify source files for various languages like Python, Java, JavaScript, and more.
 - Built-in javascript console
 - S/FTP and SSH terminal integration
-- Built-in terminal (Alpine Linux) on Android and iOS
+- Built-in terminal (Arch Linux ARM on Android; Alpine Linux on iOS)
 - Enjoy multi-language editing support with easy management tools.
 - Enjoy a large collections of community plugins to enhance your coding experience.
 
@@ -64,12 +64,12 @@ npm run lang update
 
 Clone the repository, then install dependencies with `npm ci`. Build scripts live in `dev/`.
 
-- **Android:** set `package.json.androidPackageId` to `com.foxdebug.acode` (paid) or `com.foxdebug.acodefree` (free), then run `npm run build -- dev apk`. Paid builds exclude AdMob and its SDKs. Android builds use Java 26, the Gradle 9.8 RC3 wrapper and Android Gradle Plugin 9.4.1.
+- **Android:** set `package.json.androidPackageId` to `com.foxdebug.acode` (paid) or `com.foxdebug.acodefree` (free), then run `npm run build -- dev apk`. Paid builds exclude Ad SDKs. This fork's Android ARM64 build embeds the complete official Arch Linux ARM AArch64 rootfs; the native PRoot bridge and legacy plugin-facing terminal APIs remain compatible. GitHub Actions downloads the official rolling rootfs and builds the APK on a hosted ARM64 runner. Android builds use Java 26, the Gradle 9.8 RC3 wrapper and Android Gradle Plugin 9.4.1.
 - **iOS:** copy `platforms/ios/Config.xcconfig.example` to `platforms/ios/Config.xcconfig` on a new checkout and keep only local signing settings in it. Then run `npm run build -- ios dev` for a simulator build, or `npm run dev:ios -- --target=<simulator-UUID>` for live reload. iOS has one free app whose bundle ID comes from `package.json.appleAppId`, built with the `runner` scheme. Version, build number, display name and bundle ID are synced into the Xcode project from `package.json` by `dev/sync.js` on every build.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed setup, build and test instructions, [docs/ios-port.md](docs/ios-port.md) for iOS platform notes, and [docs/ios-advertising.md](docs/ios-advertising.md) for the iOS advertising setup.
 
-The iOS terminal runs ARM64 Alpine Linux in an emulator behind the same terminal UI and AXS server as Android. See [its runtime sources, build requirements, and compatibility limits](platforms/ios/Alpine/README.md).
+The iOS terminal continues to run ARM64 Alpine Linux in an emulator behind the same terminal UI and AXS server. The Android terminal runs Arch Linux ARM through native ARM64 PRoot (no QEMU). See [its runtime sources, build requirements, and compatibility limits](platforms/ios/Alpine/README.md).
 
 ## • Contributors
 

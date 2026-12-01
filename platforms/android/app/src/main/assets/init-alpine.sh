@@ -39,33 +39,50 @@ if [ "$INSTALLING" != true ] && [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
     exec "$@"
 fi
 
-required_packages="bash command-not-found tzdata wget curl libstdc++"
-if [ "$ALPINE_ROOT" = "/" ]; then
-    required_packages="$required_packages procps-ng tar gzip"
-fi
+# Android bridge names remain Alpine-compatible for existing community plugins.
+required_packages="bash tzdata wget curl gcc-libs procps-ng tar gzip"
 missing_packages=""
 
-installed_packages=" $(apk info -e $required_packages 2>/dev/null | tr '\n' ' ') "
+if ! command -v pacman >/dev/null 2>&1; then
+    echo "Invalid Arch Linux ARM rootfs: pacman is missing." >&2
+    exit 1
+fi
+if [ ! -f "$ALPINE_ROOT/etc/pacman.conf" ]; then
+    echo "Arch Linux ARM pacman.conf is missing." >&2
+    exit 1
+fi
 
-for pkg in $required_packages; do
-    case "$installed_packages" in
-        *" $pkg "*) ;;
-        *) missing_packages="$missing_packages $pkg" ;;
-    esac
-done
-
-if [ -n "$missing_packages" ]; then
-    echo -e "\e[34;1m[*] \e[0mInstalling important packages\e[0m"
-    apk update && apk upgrade
-    if ! apk add $missing_packages || ! apk info -e $required_packages >/dev/null 2>&1; then
-        echo "Failed to install required Alpine packages." >&2
-        if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
-            exit 1
+if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
+    # The generic Arch ARM image expects systemd-resolved. Acode runs the
+    # userspace under PRoot without systemd, so provide Android's active DNS.
+    if [ -L /etc/resolv.conf ] || [ ! -f /etc/resolv.conf ]; then
+        rm -f /etc/resolv.conf
+        : > /etc/resolv.conf
+        for property in net.dns1 net.dns2 net.dns3 net.dns4; do
+            dns_server=$(getprop "$property" 2>/dev/null)
+            case "$dns_server" in
+                *[!0-9a-fA-F:.]*|"") ;;
+                *) echo "nameserver $dns_server" >> /etc/resolv.conf ;;
+            esac
+        done
+        if [ ! -s /etc/resolv.conf ]; then
+            printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf
         fi
-    else
-        echo -e "\e[32;1m[+] \e[0mSuccessfully installed\e[0m"
     fi
-    echo -e "\e[34m[*] \e[0mUse \e[32mapk\e[0m to install new packages\e[0m"
+
+    if [ ! -d "$ALPINE_ROOT/etc/pacman.d/gnupg" ] || [ -z "$(find "$ALPINE_ROOT/etc/pacman.d/gnupg" -type f -print -quit 2>/dev/null)" ]; then
+        pacman-key --init
+        pacman-key --populate archlinuxarm
+    fi
+    pacman -Sy --noconfirm
+    pacman -S --needed --noconfirm $required_packages
+    for pkg in $required_packages; do
+        pacman -Q "$pkg" >/dev/null 2>&1 || missing_packages="$missing_packages $pkg"
+    done
+    if [ -n "$missing_packages" ]; then
+        echo "Failed to install required Arch Linux ARM packages:$missing_packages" >&2
+        exit 1
+    fi
 fi
 
 
@@ -103,16 +120,61 @@ fi
 
     if [ ! -e "$ALPINE_ROOT/etc/acode_motd" ]; then
         cat <<EOF > "$ALPINE_ROOT/etc/acode_motd"
-Welcome to Alpine Linux in Acode!
+Welcome to Arch Linux ARM in Acode!
 
 Working with packages:
 
- - Search:  apk search <query>
- - Install: apk add <package>
- - Uninstall: apk del <package>
- - Upgrade: apk update && apk upgrade
+ - Search:  pacman -Ss <query>
+ - Install: pacman -S <package>
+ - Uninstall: pacman -R <package>
+ - Upgrade: pacman -Syu
 
 EOF
+    fi
+
+    # Keep the legacy apk command available for community plugins and scripts.
+    # It translates common Alpine package operations to Arch's pacman.
+    if [ ! -x "$ALPINE_ROOT/usr/local/bin/apk" ]; then
+        mkdir -p "$ALPINE_ROOT/usr/local/bin"
+        cat <<'APK_COMPAT' > "$ALPINE_ROOT/usr/local/bin/apk"
+#!/bin/sh
+set -eu
+action="${1:-}"
+[ $# -eq 0 ] || shift
+case "$action" in
+    add)
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --no-cache|--update-cache) shift ;;
+                --virtual) shift; [ $# -eq 0 ] || shift ;;
+                *) break ;;
+            esac
+        done
+        exec pacman -S --needed --noconfirm "$@"
+        ;;
+    del|remove) exec pacman -Rns --noconfirm "$@" ;;
+    update) exec pacman -Sy --noconfirm ;;
+    upgrade) exec pacman -Su --noconfirm ;;
+    search)
+        [ "${1:-}" = "-x" ] && shift
+        exec pacman -Ss "$@"
+        ;;
+    info)
+        if [ "${1:-}" = "-e" ]; then
+            shift
+            for pkg in "$@"; do pacman -Q "$pkg" >/dev/null 2>&1 || exit 1; done
+            exit 0
+        fi
+        if [ "${1:-}" = "-L" ]; then shift; exec pacman -Ql "$@"; fi
+        if [ "${1:-}" = "-W" ]; then shift; exec pacman -Qo "$@"; fi
+        exec pacman -Q "$@"
+        ;;
+    policy) exec pacman -Si "$@" ;;
+    version) echo "apk compatibility layer (pacman backend)" ;;
+    *) echo "apk compatibility: supported actions: add, del, update, upgrade, search, info, policy" >&2; exit 2 ;;
+esac
+APK_COMPAT
+        chmod 755 "$ALPINE_ROOT/usr/local/bin/apk"
     fi
 
     # Create acode CLI tool
@@ -333,13 +395,7 @@ command_not_found_handle() {
     green="\e[1;32m"
     reset="\e[0m"
 
-    pkg=$(apk search -x "cmd:$cmd" 2>/dev/null | awk -F'-[0-9]' '{print $1}' | head -n 1)
-
-    if [ -n "$pkg" ]; then
-        echo -e "The program '$cmd' is not installed.\nInstall it by executing:\n ${green}apk add $pkg${reset}" >&2
-    else
-        echo "The program '$cmd' is not installed and no package provides it." >&2
-    fi
+    echo -e "The program '$cmd' is not installed.\nSearch for it with:\n ${green}pacman -F $cmd${reset}" >&2
 
     return 127
 }
