@@ -334,13 +334,7 @@ command_not_found_handle() {
     green="\e[1;32m"
     reset="\e[0m"
 
-    pkg=$(apk search -x "cmd:$cmd" 2>/dev/null | awk -F'-[0-9]' '{print $1}' | head -n 1)
-
-    if [ -n "$pkg" ]; then
-        echo -e "The program '$cmd' is not installed.\nInstall it by executing:\n ${green}apk add $pkg${reset}" >&2
-    else
-        echo "The program '$cmd' is not installed and no package provides it." >&2
-    fi
+    echo -e "The program '$cmd' is not installed.\nSearch for it with:\n ${green}pacman -F $cmd${reset}" >&2
 
     return 127
 }
