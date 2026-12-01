@@ -39,33 +39,34 @@ if [ "$INSTALLING" != true ] && [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
     exec "$@"
 fi
 
-required_packages="bash command-not-found tzdata wget curl libstdc++"
-if [ "$ALPINE_ROOT" = "/" ]; then
-    required_packages="$required_packages procps-ng tar gzip"
-fi
+# Android bridge names remain Alpine-compatible for existing community plugins.
+required_packages="bash tzdata wget curl gcc-libs procps-ng tar gzip"
 missing_packages=""
 
-installed_packages=" $(apk info -e $required_packages 2>/dev/null | tr '\n' ' ') "
+if ! command -v pacman >/dev/null 2>&1; then
+    echo "Invalid Arch Linux ARM rootfs: pacman is missing." >&2
+    exit 1
+fi
+if [ ! -f "$ALPINE_ROOT/etc/pacman.conf" ]; then
+    echo "Arch Linux ARM pacman.conf is missing." >&2
+    exit 1
+fi
 
-for pkg in $required_packages; do
-    case "$installed_packages" in
-        *" $pkg "*) ;;
-        *) missing_packages="$missing_packages $pkg" ;;
-    esac
-done
+if [ ! -d "$ALPINE_ROOT/etc/pacman.d/gnupg" ] || [ -z "$(find "$ALPINE_ROOT/etc/pacman.d/gnupg" -type f -print -quit 2>/dev/null)" ]; then
+    pacman-key --init
+    pacman-key --populate archlinuxarm
+fi
 
-if [ -n "$missing_packages" ]; then
-    echo -e "\e[34;1m[*] \e[0mInstalling important packages\e[0m"
-    apk update && apk upgrade
-    if ! apk add $missing_packages || ! apk info -e $required_packages >/dev/null 2>&1; then
-        echo "Failed to install required Alpine packages." >&2
-        if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
-            exit 1
-        fi
-    else
-        echo -e "\e[32;1m[+] \e[0mSuccessfully installed\e[0m"
+if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
+    pacman -Sy --noconfirm
+    pacman -S --needed --noconfirm $required_packages
+    for pkg in $required_packages; do
+        pacman -Q "$pkg" >/dev/null 2>&1 || missing_packages="$missing_packages $pkg"
+    done
+    if [ -n "$missing_packages" ]; then
+        echo "Failed to install required Arch Linux ARM packages:$missing_packages" >&2
+        exit 1
     fi
-    echo -e "\e[34m[*] \e[0mUse \e[32mapk\e[0m to install new packages\e[0m"
 fi
 
 
@@ -103,14 +104,14 @@ fi
 
     if [ ! -e "$ALPINE_ROOT/etc/acode_motd" ]; then
         cat <<EOF > "$ALPINE_ROOT/etc/acode_motd"
-Welcome to Alpine Linux in Acode!
+Welcome to Arch Linux ARM in Acode!
 
 Working with packages:
 
- - Search:  apk search <query>
- - Install: apk add <package>
- - Uninstall: apk del <package>
- - Upgrade: apk update && apk upgrade
+ - Search:  pacman -Ss <query>
+ - Install: pacman -S <package>
+ - Uninstall: pacman -R <package>
+ - Upgrade: pacman -Syu
 
 EOF
     fi
