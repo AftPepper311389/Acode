@@ -143,16 +143,22 @@ action="${1:-}"
 [ $# -eq 0 ] || shift
 case "$action" in
     add)
-        set --
-        for arg in "$@"; do
-            case "$arg" in --no-cache|--update-cache|--virtual) ;; *) set -- "$@" "$arg" ;; esac
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --no-cache|--update-cache) shift ;;
+                --virtual) shift; [ $# -eq 0 ] || shift ;;
+                *) break ;;
+            esac
         done
         exec pacman -S --needed --noconfirm "$@"
         ;;
     del|remove) exec pacman -Rns --noconfirm "$@" ;;
     update) exec pacman -Sy --noconfirm ;;
     upgrade) exec pacman -Su --noconfirm ;;
-    search) exec pacman -Ss "$@" ;;
+    search)
+        [ "${1:-}" = "-x" ] && shift
+        exec pacman -Ss "$@"
+        ;;
     info)
         if [ "${1:-}" = "-e" ]; then
             shift
