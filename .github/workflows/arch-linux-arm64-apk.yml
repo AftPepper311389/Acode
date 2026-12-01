@@ -62,7 +62,7 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
-        run: npx vitest run --exclude tests/unit/alpineSetup.test.js
+        run: npx vitest run
 
       - name: Run TypeScript checks
         run: npm run typecheck
@@ -71,7 +71,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '26'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
