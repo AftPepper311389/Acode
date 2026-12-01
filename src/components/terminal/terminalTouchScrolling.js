@@ -269,7 +269,7 @@ export default class TerminalTouchScrolling {
 		this.stopMomentum();
 
 		this.resizeObserver?.disconnect();
-			this.resizeObserver = null;
+		this.resizeObserver = null;
 		if (this.element) {
 			this.element.removeEventListener(
 				"touchstart",
