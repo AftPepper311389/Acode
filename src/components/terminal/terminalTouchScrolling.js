@@ -61,7 +61,7 @@ export default class TerminalTouchScrolling {
 			screenHeight > 0 && this.terminal.rows > 0
 				? screenHeight / this.terminal.rows
 				: this.terminal.options.fontSize *
-						(this.terminal.options.lineHeight || 1);
+					(this.terminal.options.lineHeight || 1);
 		return this.cellHeightCache;
 	}
 
