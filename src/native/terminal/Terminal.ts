@@ -311,6 +311,10 @@ const Terminal = {
 				`tar --no-same-owner -xf ${filesDir}/alpine.tar.gz -C ${alpineDir}`,
 			);
 			logger("⚙️  Applying basic configuration...");
+			// The official Arch ARM rootfs ships resolv.conf as a systemd-resolved
+			// symlink. Remove it before writing Android's DNS configuration because
+			// systemd is not started inside this PRoot environment.
+			await deleteFile(`${alpineDir}/etc/resolv.conf`).catch(() => {});
 			await writeText(
 				`${alpineDir}/etc/resolv.conf`,
 				`nameserver 8.8.4.4 \nnameserver 8.8.8.8`,
