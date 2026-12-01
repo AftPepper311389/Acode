@@ -25,6 +25,8 @@ test("Android terminal bootstrap uses pacman and official Arch ARM keyring", () 
 	expect(script).toContain("pacman -S --needed --noconfirm");
 	expect(script).toContain("pacman -Syu");
 	expect(script).toContain("Welcome to Arch Linux ARM in Acode!");
+	expect(script).toContain("apk compatibility layer (pacman backend)");
+	expect(script).toContain("pacman -S --needed --noconfirm");
 });
 
 test("legacy Alpine-named bridge paths remain available to plugins", () => {
