@@ -132,6 +132,45 @@ Working with packages:
 EOF
     fi
 
+    # Keep the legacy apk command available for community plugins and scripts.
+    # It translates common Alpine package operations to Arch's pacman.
+    if [ ! -x "$ALPINE_ROOT/usr/local/bin/apk" ]; then
+        mkdir -p "$ALPINE_ROOT/usr/local/bin"
+        cat <<'APK_COMPAT' > "$ALPINE_ROOT/usr/local/bin/apk"
+#!/bin/sh
+set -eu
+action="${1:-}"
+[ $# -eq 0 ] || shift
+case "$action" in
+    add)
+        set --
+        for arg in "$@"; do
+            case "$arg" in --no-cache|--update-cache|--virtual) ;; *) set -- "$@" "$arg" ;; esac
+        done
+        exec pacman -S --needed --noconfirm "$@"
+        ;;
+    del|remove) exec pacman -Rns --noconfirm "$@" ;;
+    update) exec pacman -Sy --noconfirm ;;
+    upgrade) exec pacman -Su --noconfirm ;;
+    search) exec pacman -Ss "$@" ;;
+    info)
+        if [ "${1:-}" = "-e" ]; then
+            shift
+            for pkg in "$@"; do pacman -Q "$pkg" >/dev/null 2>&1 || exit 1; done
+            exit 0
+        fi
+        if [ "${1:-}" = "-L" ]; then shift; exec pacman -Ql "$@"; fi
+        if [ "${1:-}" = "-W" ]; then shift; exec pacman -Qo "$@"; fi
+        exec pacman -Q "$@"
+        ;;
+    policy) exec pacman -Si "$@" ;;
+    version) echo "apk compatibility layer (pacman backend)" ;;
+    *) echo "apk compatibility: supported actions: add, del, update, upgrade, search, info, policy" >&2; exit 2 ;;
+esac
+APK_COMPAT
+        chmod 755 "$ALPINE_ROOT/usr/local/bin/apk"
+    fi
+
     # Create acode CLI tool
     if [ ! -e "$ALPINE_ROOT/usr/local/bin/acode" ]; then
         mkdir -p "$ALPINE_ROOT/usr/local/bin"
