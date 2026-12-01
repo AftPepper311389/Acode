@@ -32,6 +32,9 @@ export default class TerminalTouchScrolling {
 		this.scrollConfirmPixels = 6;
 
 		this.animationId = null;
+		this.lastAnimationTime = 0;
+		this.cellHeightCache = 0;
+		this.resizeObserver = null;
 		this.boundHandlers = {};
 
 		this.#tryInit();
@@ -51,12 +54,15 @@ export default class TerminalTouchScrolling {
 	}
 
 	getCellHeight() {
+		if (this.cellHeightCache > 0) return this.cellHeightCache;
 		const screen = this.element?.querySelector(".xterm-screen");
 		const screenHeight = screen?.getBoundingClientRect().height || 0;
-		return screenHeight > 0 && this.terminal.rows > 0
-			? screenHeight / this.terminal.rows
-			: this.terminal.options.fontSize *
-					(this.terminal.options.lineHeight || 1);
+		this.cellHeightCache =
+			screenHeight > 0 && this.terminal.rows > 0
+				? screenHeight / this.terminal.rows
+				: this.terminal.options.fontSize *
+						(this.terminal.options.lineHeight || 1);
+		return this.cellHeightCache;
 	}
 
 	scrollByPixels(deltaY, clientX = this.lastTouchX, clientY = this.lastTouchY) {
@@ -108,6 +114,13 @@ export default class TerminalTouchScrolling {
 			"touchcancel",
 			this.boundHandlers.touchCancel,
 		);
+		const screen = this.element.querySelector(".xterm-screen");
+		if (screen && typeof ResizeObserver !== "undefined") {
+			this.resizeObserver = new ResizeObserver(() => {
+				this.cellHeightCache = 0;
+			});
+			this.resizeObserver.observe(screen);
+		}
 	}
 
 	isSelectionActive() {
@@ -214,7 +227,8 @@ export default class TerminalTouchScrolling {
 	}
 
 	startMomentum() {
-		const animate = () => {
+		this.lastAnimationTime = 0;
+		const animate = (timestamp) => {
 			if (this.isTouching) {
 				this.animationId = null;
 				return;
@@ -225,8 +239,15 @@ export default class TerminalTouchScrolling {
 				return;
 			}
 
-			this.velocity *= this.friction;
-			this.scrollByPixels(this.velocity);
+			// Normalize inertia to elapsed time so 90/120 Hz displays do not
+			// scroll faster or lose momentum sooner than 60 Hz displays.
+			const elapsed = this.lastAnimationTime
+				? Math.min(32, Math.max(0, timestamp - this.lastAnimationTime))
+				: 16.67;
+			this.lastAnimationTime = timestamp;
+			const frameScale = elapsed / 16.67;
+			this.velocity *= Math.pow(this.friction, frameScale);
+			this.scrollByPixels(this.velocity * frameScale);
 
 			this.animationId = requestAnimationFrame(animate);
 		};
@@ -240,12 +261,15 @@ export default class TerminalTouchScrolling {
 			this.animationId = null;
 		}
 		this.velocity = 0;
+		this.lastAnimationTime = 0;
 	}
 
 	destroy() {
 		this.#destroyed = true;
 		this.stopMomentum();
 
+		this.resizeObserver?.disconnect();
+			this.resizeObserver = null;
 		if (this.element) {
 			this.element.removeEventListener(
 				"touchstart",
