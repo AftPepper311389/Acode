@@ -108,7 +108,7 @@ jobs:
           du -h "$APK"
           sha256sum "$APK" | tee apk.sha256
 
-      - name: Sign release APK (when signing secrets are configured)
+      - name: Sign release APK (custom keystore or default debug-style key)
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -118,19 +118,35 @@ jobs:
         run: |
           set -euo pipefail
           APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if [[ -z "${ANDROID_KEYSTORE_BASE64}" || -z "${ANDROID_KEYSTORE_PASSWORD}" || -z "${ANDROID_KEY_ALIAS}" || -z "${ANDROID_KEY_PASSWORD}" ]]; then
-            echo "::warning::Signing secrets are not configured; retaining the unsigned APK."
-            exit 0
-          fi
           KEYSTORE="$RUNNER_TEMP/acode-release.jks"
           SIGNED=platforms/android/app/build/outputs/apk/release/app-release-signed.apk
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-          chmod 600 "$KEYSTORE"
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" && -z "${ANDROID_KEYSTORE_PASSWORD}" && -z "${ANDROID_KEY_ALIAS}" && -z "${ANDROID_KEY_PASSWORD}" ]]; then
+            echo "No custom keystore configured; generating an Android-debug-style default keystore for this build."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            SIGNING_ALIAS=androiddebugkey
+            SIGNING_STORE_PASSWORD=android
+            SIGNING_KEY_PASSWORD=android
+          elif [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            chmod 600 "$KEYSTORE"
+            SIGNING_ALIAS="$ANDROID_KEY_ALIAS"
+            SIGNING_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            SIGNING_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+          else
+            echo "::error::Configure all four signing secrets, or leave all four unset to use the temporary default debug-style key."
+            exit 1
+          fi
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
             --ks "$KEYSTORE" \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --key-pass env:ANDROID_KEY_PASSWORD \
+            --ks-key-alias "$SIGNING_ALIAS" \
+            --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
+            --key-pass "pass:$SIGNING_KEY_PASSWORD" \
             --out "$SIGNED" "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$SIGNED"
           sha256sum "$SIGNED" | tee apk-signed.sha256
