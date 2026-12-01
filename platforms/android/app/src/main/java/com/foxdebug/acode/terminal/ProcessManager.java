@@ -115,12 +115,47 @@ public class ProcessManager {
     public ExecResult executeCommand(String cmd, boolean useAlpine) throws Exception {
         ProcessBuilder builder = createProcessBuilder(cmd, useAlpine);
         Process process = builder.start();
-        
-        String stdout = readStream(process.getInputStream());
-        String stderr = readStream(process.getErrorStream());
+
+        // Drain stdout and stderr concurrently. Reading stdout to EOF before
+        // stderr can deadlock commands such as tar: if stderr's pipe fills,
+        // the child blocks writing to stderr and never closes stdout.
+        StreamReader stdoutReader = new StreamReader(process.getInputStream());
+        StreamReader stderrReader = new StreamReader(process.getErrorStream());
+        stdoutReader.start();
+        stderrReader.start();
+
         int exitCode = process.waitFor();
-        
-        return new ExecResult(exitCode, stdout.trim(), stderr.trim());
+        stdoutReader.join();
+        stderrReader.join();
+
+        if (stdoutReader.error != null) throw stdoutReader.error;
+        if (stderrReader.error != null) throw stderrReader.error;
+
+        return new ExecResult(exitCode, stdoutReader.output.trim(), stderrReader.output.trim());
+    }
+
+    private static final class StreamReader extends Thread {
+        private final InputStream stream;
+        private String output = "";
+        private IOException error;
+
+        StreamReader(InputStream stream) {
+            this.stream = stream;
+            setName("Acode-ProcessStreamReader");
+        }
+
+        @Override
+        public void run() {
+            try {
+                output = readStream(stream);
+            } catch (IOException e) {
+                error = e;
+            } finally {
+                try {
+                    stream.close();
+                } catch (IOException ignored) {}
+            }
+        }
     }
     
     /**
