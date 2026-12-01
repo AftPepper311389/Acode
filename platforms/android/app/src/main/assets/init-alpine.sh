@@ -52,12 +52,11 @@ if [ ! -f "$ALPINE_ROOT/etc/pacman.conf" ]; then
     exit 1
 fi
 
-if [ ! -d "$ALPINE_ROOT/etc/pacman.d/gnupg" ] || [ -z "$(find "$ALPINE_ROOT/etc/pacman.d/gnupg" -type f -print -quit 2>/dev/null)" ]; then
-    pacman-key --init
-    pacman-key --populate archlinuxarm
-fi
-
 if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
+    if [ ! -d "$ALPINE_ROOT/etc/pacman.d/gnupg" ] || [ -z "$(find "$ALPINE_ROOT/etc/pacman.d/gnupg" -type f -print -quit 2>/dev/null)" ]; then
+        pacman-key --init
+        pacman-key --populate archlinuxarm
+    fi
     pacman -Sy --noconfirm
     pacman -S --needed --noconfirm $required_packages
     for pkg in $required_packages; do
