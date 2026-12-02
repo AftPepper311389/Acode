@@ -61,6 +61,28 @@ if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
         sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a DisableSandbox' "$ALPINE_ROOT/etc/pacman.conf"
     fi
 
+    # Prefer official Arch Linux ARM mirrors close to mainland China.
+    # The GeoIP redirect at mirror.archlinuxarm.org can select an unreachable
+    # endpoint for some Chinese mobile networks, so keep several official
+    # mirrors in pacman's fallback order.
+    mkdir -p /etc/pacman.d
+    cat > /etc/pacman.d/mirrorlist <<'MIRRORS'
+## Official Arch Linux ARM mirrors (regional-first fallback order)
+Server = http://tw2.mirror.archlinuxarm.org/$arch/$repo
+Server = http://tw.mirror.archlinuxarm.org/$arch/$repo
+Server = http://de.mirror.archlinuxarm.org/$arch/$repo
+Server = http://mirror.archlinuxarm.org/$arch/$repo
+MIRRORS
+
+    # Mobile connections may be slow or intermittently reset. Disable
+    # pacman's low-speed timeout and serialize downloads for reliability.
+    if ! grep -Eq '^[[:space:]]*DisableDownloadTimeout([[:space:]]|$)' "$ALPINE_ROOT/etc/pacman.conf"; then
+        sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a DisableDownloadTimeout' "$ALPINE_ROOT/etc/pacman.conf"
+    fi
+    if ! grep -Eq '^[[:space:]]*ParallelDownloads[[:space:]]*=' "$ALPINE_ROOT/etc/pacman.conf"; then
+        sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a ParallelDownloads = 1' "$ALPINE_ROOT/etc/pacman.conf"
+    fi
+
     # The generic Arch ARM image expects systemd-resolved. Acode runs the
     # userspace under PRoot without systemd, so provide Android's active DNS.
     if [ -L /etc/resolv.conf ] || [ ! -f /etc/resolv.conf ]; then
@@ -85,8 +107,20 @@ if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
     # Arch Linux does not support partial upgrades. The bundled rootfs may
     # contain packages linked against an older OpenSSL ABI, so synchronize
     # repositories and upgrade the complete system in the same transaction.
-    if ! pacman -Syu --needed --noconfirm $required_packages; then
-        echo "Failed to upgrade Arch Linux ARM and install required packages." >&2
+    pacman_ok=false
+    for attempt in 1 2 3; do
+        echo "Synchronizing and upgrading Arch Linux ARM (attempt $attempt/3)..."
+        if pacman -Syu --needed --noconfirm $required_packages; then
+            pacman_ok=true
+            break
+        fi
+        if [ "$attempt" -lt 3 ]; then
+            echo "Package mirror/network request failed; retrying in $((attempt * 5)) seconds..." >&2
+            sleep $((attempt * 5))
+        fi
+    done
+    if [ "$pacman_ok" != true ]; then
+        echo "Failed to upgrade Arch Linux ARM after 3 attempts. Check network access to the configured official mirrors." >&2
         exit 1
     fi
     for pkg in $required_packages; do
