@@ -53,6 +53,14 @@ if [ ! -f "$ALPINE_ROOT/etc/pacman.conf" ]; then
 fi
 
 if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
+    # Android kernels/PRoot commonly do not expose Landlock. pacman 7 enables
+    # its Landlock + alpm download sandbox by default, which fails in this
+    # environment before it can download or install packages. Disable only
+    # pacman's sandbox; package signature verification remains enabled.
+    if ! grep -Eq '^[[:space:]]*DisableSandbox([[:space:]]|$)' "$ALPINE_ROOT/etc/pacman.conf"; then
+        sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a DisableSandbox' "$ALPINE_ROOT/etc/pacman.conf"
+    fi
+
     # The generic Arch ARM image expects systemd-resolved. Acode runs the
     # userspace under PRoot without systemd, so provide Android's active DNS.
     if [ -L /etc/resolv.conf ] || [ ! -f /etc/resolv.conf ]; then
@@ -74,8 +82,14 @@ if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
         pacman-key --init
         pacman-key --populate archlinuxarm
     fi
-    pacman -Sy --noconfirm
-    pacman -S --needed --noconfirm $required_packages
+    if ! pacman -Sy --noconfirm; then
+        echo "Failed to synchronize Arch package databases." >&2
+        exit 1
+    fi
+    if ! pacman -S --needed --noconfirm $required_packages; then
+        echo "Failed to install required Arch Linux ARM packages." >&2
+        exit 1
+    fi
     for pkg in $required_packages; do
         pacman -Q "$pkg" >/dev/null 2>&1 || missing_packages="$missing_packages $pkg"
     done
