@@ -41,8 +41,8 @@ fi
 
 # Validate the bundled Arch Linux ARM rootfs. Installation is intentionally
 # offline: do not initialize pacman keys, synchronize repositories, upgrade
-# the system, or install packages automatically. Users manage packages from
-# the shell after the rootfs has been extracted.
+# the system, or install packages automatically.
+# Users manage packages from the shell after the rootfs has been extracted.
 if ! command -v pacman >/dev/null 2>&1; then
     echo "Invalid Arch Linux ARM rootfs: pacman is missing." >&2
     exit 1
