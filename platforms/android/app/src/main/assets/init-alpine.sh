@@ -82,12 +82,11 @@ if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
         pacman-key --init
         pacman-key --populate archlinuxarm
     fi
-    if ! pacman -Sy --noconfirm; then
-        echo "Failed to synchronize Arch package databases." >&2
-        exit 1
-    fi
-    if ! pacman -S --needed --noconfirm $required_packages; then
-        echo "Failed to install required Arch Linux ARM packages." >&2
+    # Arch Linux does not support partial upgrades. The bundled rootfs may
+    # contain packages linked against an older OpenSSL ABI, so synchronize
+    # repositories and upgrade the complete system in the same transaction.
+    if ! pacman -Syu --needed --noconfirm $required_packages; then
+        echo "Failed to upgrade Arch Linux ARM and install required packages." >&2
         exit 1
     fi
     for pkg in $required_packages; do
