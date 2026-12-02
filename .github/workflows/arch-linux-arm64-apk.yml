@@ -136,7 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          ROOTFS_ENTRY=alpine_assets/arm64/alpine.rootfs
+          ROOTFS_ENTRY=assets/alpine_assets/arm64/alpine.rootfs
           test -s "$APK"
           APK_CONTENTS="$RUNNER_TEMP/apk-contents.list"
           # Avoid a pipefail/SIGPIPE race: grep -q may close unzip early.
@@ -160,11 +160,11 @@ jobs:
 
           if hardlinks:
               print("::error::APK embeds hard-link entries (first 20):")
-              print("\\n".join(hardlinks[:20]))
+              print("\n".join(hardlinks[:20]))
               raise SystemExit(1)
           if unwritable_dirs:
               print("::error::APK embeds directories without owner-write permission (first 20):")
-              print("\\n".join(unwritable_dirs[:20]))
+              print("\n".join(unwritable_dirs[:20]))
               raise SystemExit(1)
           print("Verified embedded rootfs payload: no hard links; writable directories.")
           PY
