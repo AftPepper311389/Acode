@@ -72,10 +72,18 @@ jobs:
         run: |
           set -euo pipefail
           ROOTFS=platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
-          tar -tzf "$ROOTFS" | grep -qx './usr/bin/pacman'
-          tar -tzf "$ROOTFS" | grep -qx './etc/pacman.conf'
+          # Do not pipe tar directly into grep/awk: with pipefail enabled,
+          # grep -q may close early and make tar fail with SIGPIPE/EPIPE.
+          # Materialize the listings first, then inspect the complete output.
+          CONTENTS_LIST="$RUNNER_TEMP/arch-rootfs-contents.list"
+          VERBOSE_LIST="$RUNNER_TEMP/arch-rootfs-verbose.list"
+          tar -tzf "$ROOTFS" > "$CONTENTS_LIST"
+          grep -Fxq './usr/bin/pacman' "$CONTENTS_LIST"
+          grep -Fxq './etc/pacman.conf' "$CONTENTS_LIST"
+
           # Fail if the portable archive still contains a hard-link entry.
-          if tar -tvzf "$ROOTFS" | awk '$1 ~ /^h/ { found=1 } END { exit !found }'; then
+          tar -tvzf "$ROOTFS" > "$VERBOSE_LIST"
+          if awk '$1 ~ /^h/ { found=1 } END { exit !found }' "$VERBOSE_LIST"; then
             echo "::error::Rootfs archive still contains hard links"
             exit 1
           fi
