@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: arch-arm64-apk-${{ github.ref }}
@@ -210,15 +210,19 @@ jobs:
           sha256sum "$SIGNED" | tee apk-signed.sha256
           rm -f "$KEYSTORE"
 
-      - name: Upload APK and checksums
-        uses: actions/upload-artifact@v4
-        with:
-          name: Acode-ArchLinuxARM-Android-APK
-          path: |
-            platforms/android/app/build/outputs/apk/release/app-release-*.apk
-            apk.sha256
-            apk-signed.sha256
-            archlinuxarm-rootfs.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
+      # GitHub Actions artifacts are ZIP downloads. Publish each deliverable
+      # as an individual Release asset so users can download the APK directly.
+      - name: Publish separate APK and checksum downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="acode-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" \
+            platforms/android/app/build/outputs/apk/release/app-release-signed.apk \
+            apk-signed.sha256 \
+            apk.sha256 \
+            archlinuxarm-rootfs.sha256 \
+            --title "Acode Arch Linux ARM build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automated Android APK build from commit ${GITHUB_SHA}. Each file is attached separately." \
+            --prerelease
