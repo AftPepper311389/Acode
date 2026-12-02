@@ -308,7 +308,7 @@ const Terminal = {
 			await ensureDir(alpineDir);
 			logger("📦  Extracting sandbox filesystem...");
 			await Executor.execute(
-				`tar --no-same-owner -xf ${filesDir}/alpine.tar.gz -C ${alpineDir}`,
+				`tar --no-same-owner --no-same-permissions -xf ${filesDir}/alpine.tar.gz -C ${alpineDir}`,
 			);
 			logger("⚙️  Applying basic configuration...");
 			// The official Arch ARM rootfs ships resolv.conf as a systemd-resolved
