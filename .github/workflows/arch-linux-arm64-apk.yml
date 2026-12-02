@@ -16,7 +16,6 @@ concurrency:
 
 jobs:
   build:
-    # GitHub-hosted ARM64 runner: prepare and validate the guest rootfs natively.
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -26,34 +25,60 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y curl unzip zip
+          sudo apt-get install -y curl unzip zip gnupg tar gzip
 
-      - name: Download the complete official Arch Linux ARM rootfs
+      - name: Download and normalize official Arch Linux ARM rootfs
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p platforms/android/app/src/store/assets/alpine_assets/arm64
+          ROOTFS_DIR=platforms/android/app/src/store/assets/alpine_assets/arm64
+          mkdir -p "$ROOTFS_DIR" /tmp/arch-rootfs
+          SOURCE=/tmp/ArchLinuxARM-aarch64-latest.tar.gz
+          PORTABLE=/tmp/ArchLinuxARM-aarch64-portable.tar.gz
+
           curl --fail --location --retry 5 --retry-all-errors \
             https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz \
-            --output /tmp/ArchLinuxARM-aarch64-latest.tar.gz
+            --output "$SOURCE"
           curl --fail --location --retry 5 --retry-all-errors \
             https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig \
-            --output /tmp/ArchLinuxARM-aarch64-latest.tar.gz.sig
-          gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 68B3537F39A313B3E574D06777193F152BDBE6A6
-          gpg --verify /tmp/ArchLinuxARM-aarch64-latest.tar.gz.sig /tmp/ArchLinuxARM-aarch64-latest.tar.gz
-          gzip -t /tmp/ArchLinuxARM-aarch64-latest.tar.gz
-          tar -tzf /tmp/ArchLinuxARM-aarch64-latest.tar.gz > /tmp/arch-rootfs-file-list.txt
-          grep -q '^./usr/bin/pacman
-          sha256sum platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | tee archlinuxarm-rootfs.sha256
-          echo "Official full rootfs archive:"
-          du -h platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
+            --output "$SOURCE.sig"
 
-      - name: Verify the Arch rootfs archive contents
+          gpg --keyserver hkps://keyserver.ubuntu.com \
+            --recv-keys 68B3537F39A313B3E574D06777193F152BDBE6A6
+          gpg --verify "$SOURCE.sig" "$SOURCE"
+          gzip -t "$SOURCE"
+
+          # Extract as root so numeric ownership, permissions and special files
+          # from the official rootfs are retained in the normalized archive.
+          sudo tar --numeric-owner --same-owner -xzf "$SOURCE" -C /tmp/arch-rootfs
+
+          # Android shared/emulated storage commonly cannot create hard links.
+          # Repack on Linux with --hard-dereference so each path becomes a
+          # regular file entry and Android extraction does not need link(2).
+          sudo tar --numeric-owner --hard-dereference \
+            --format=gnu -czf "$PORTABLE" -C /tmp/arch-rootfs .
+          gzip -t "$PORTABLE"
+          tar -tzf "$PORTABLE" > /tmp/arch-rootfs-normalized.list
+          grep -qx './usr/bin/pacman' /tmp/arch-rootfs-normalized.list
+          grep -qx './etc/pacman.conf' /tmp/arch-rootfs-normalized.list
+
+          install -m 0644 "$PORTABLE" "$ROOTFS_DIR/alpine.rootfs"
+          sha256sum "$ROOTFS_DIR/alpine.rootfs" | tee archlinuxarm-rootfs.sha256
+          echo "Normalized rootfs:"
+          du -h "$ROOTFS_DIR/alpine.rootfs"
+
+      - name: Verify normalized rootfs metadata and contents
+        shell: bash
         run: |
           set -euo pipefail
-          tar -tzf platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | grep -E '^\./(usr/bin/pacman|etc/pacman.conf|usr/lib/ld-linux-aarch64.so.1)$'
+          ROOTFS=platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
+          tar -tzf "$ROOTFS" | grep -qx './usr/bin/pacman'
+          tar -tzf "$ROOTFS" | grep -qx './etc/pacman.conf'
+          # Fail if the portable archive still contains a hard-link entry.
+          if tar -tvzf "$ROOTFS" | awk '$1 ~ /^h/ { found=1 } END { exit !found }'; then
+            echo "::error::Rootfs archive still contains hard links"
+            exit 1
+          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -85,8 +110,6 @@ jobs:
         run: |
           sdkmanager --licenses
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-          # SDK Manager names API 37's folder android-37.0; Gradle's
-          # compileSdk=37 lookup uses android-37 on some AGP paths.
           if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
             ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
           fi
@@ -94,18 +117,19 @@ jobs:
       - name: Build paid, ad-SDK-free release APK
         run: node dev/scripts/android.js p
 
-      - name: Verify APK embeds the complete Arch ARM rootfs
+      - name: Verify APK embeds the normalized Arch ARM rootfs
         shell: bash
         run: |
           set -euo pipefail
           APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          ROOTFS_ENTRY=alpine_assets/arm64/alpine.rootfs
           test -s "$APK"
-          unzip -Z1 "$APK" | grep -q 'alpine_assets/arm64/alpine.rootfs$'
+          unzip -Z1 "$APK" | grep -q "$ROOTFS_ENTRY"
           echo "APK size:"
           du -h "$APK"
           sha256sum "$APK" | tee apk.sha256
 
-      - name: Sign release APK (custom keystore or default debug-style key)
+      - name: Sign release APK
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -118,14 +142,9 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/acode-release.jks"
           SIGNED=platforms/android/app/build/outputs/apk/release/app-release-signed.apk
           if [[ -z "${ANDROID_KEYSTORE_BASE64}" && -z "${ANDROID_KEYSTORE_PASSWORD}" && -z "${ANDROID_KEY_ALIAS}" && -z "${ANDROID_KEY_PASSWORD}" ]]; then
-            echo "No custom keystore configured; generating an Android-debug-style default keystore for this build."
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore "$KEYSTORE" -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             SIGNING_ALIAS=androiddebugkey
             SIGNING_STORE_PASSWORD=android
             SIGNING_KEY_PASSWORD=android
@@ -136,12 +155,11 @@ jobs:
             SIGNING_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
             SIGNING_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
           else
-            echo "::error::Configure all four signing secrets, or leave all four unset to use the temporary default debug-style key."
+            echo "::error::Configure all four signing secrets, or leave all four unset."
             exit 1
           fi
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-key-alias "$SIGNING_ALIAS" \
+            --ks "$KEYSTORE" --ks-key-alias "$SIGNING_ALIAS" \
             --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
             --key-pass "pass:$SIGNING_KEY_PASSWORD" \
             --out "$SIGNED" "$APK"
@@ -149,376 +167,7 @@ jobs:
           sha256sum "$SIGNED" | tee apk-signed.sha256
           rm -f "$KEYSTORE"
 
-      - name: Upload APK and rootfs checksums
-        uses: actions/upload-artifact@v4
-        with:
-          name: Acode-ArchLinuxARM-Android-APK
-          path: |
-            platforms/android/app/build/outputs/apk/release/app-release-*.apk
-            apk.sha256
-            apk-signed.sha256
-            archlinuxarm-rootfs.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
- /tmp/arch-rootfs-file-list.txt
-          grep -q '^./etc/pacman.conf
-          sha256sum platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | tee archlinuxarm-rootfs.sha256
-          echo "Official full rootfs archive:"
-          du -h platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
-
-      - name: Verify the Arch rootfs archive contents
-        run: |
-          set -euo pipefail
-          tar -tzf platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | grep -E '^\./(usr/bin/pacman|etc/pacman.conf|usr/lib/ld-linux-aarch64.so.1)$'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install JavaScript dependencies
-        run: npm ci
-
-      - name: Run unit tests
-        run: npx vitest run
-
-      - name: Run TypeScript checks
-        run: npm run typecheck
-
-      - name: Set up JDK 26
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '26'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      - name: Install Android platform and build tools
-        run: |
-          sdkmanager --licenses
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-          # SDK Manager names API 37's folder android-37.0; Gradle's
-          # compileSdk=37 lookup uses android-37 on some AGP paths.
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
-          fi
-
-      - name: Build paid, ad-SDK-free release APK
-        run: node dev/scripts/android.js p
-
-      - name: Verify APK embeds the complete Arch ARM rootfs
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          test -s "$APK"
-          unzip -Z1 "$APK" | grep -q 'alpine_assets/arm64/alpine.rootfs$'
-          echo "APK size:"
-          du -h "$APK"
-          sha256sum "$APK" | tee apk.sha256
-
-      - name: Sign release APK (custom keystore or default debug-style key)
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          KEYSTORE="$RUNNER_TEMP/acode-release.jks"
-          SIGNED=platforms/android/app/build/outputs/apk/release/app-release-signed.apk
-          if [[ -z "${ANDROID_KEYSTORE_BASE64}" && -z "${ANDROID_KEYSTORE_PASSWORD}" && -z "${ANDROID_KEY_ALIAS}" && -z "${ANDROID_KEY_PASSWORD}" ]]; then
-            echo "No custom keystore configured; generating an Android-debug-style default keystore for this build."
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            SIGNING_ALIAS=androiddebugkey
-            SIGNING_STORE_PASSWORD=android
-            SIGNING_KEY_PASSWORD=android
-          elif [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            chmod 600 "$KEYSTORE"
-            SIGNING_ALIAS="$ANDROID_KEY_ALIAS"
-            SIGNING_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
-            SIGNING_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
-          else
-            echo "::error::Configure all four signing secrets, or leave all four unset to use the temporary default debug-style key."
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-key-alias "$SIGNING_ALIAS" \
-            --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
-            --key-pass "pass:$SIGNING_KEY_PASSWORD" \
-            --out "$SIGNED" "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$SIGNED"
-          sha256sum "$SIGNED" | tee apk-signed.sha256
-          rm -f "$KEYSTORE"
-
-      - name: Upload APK and rootfs checksums
-        uses: actions/upload-artifact@v4
-        with:
-          name: Acode-ArchLinuxARM-Android-APK
-          path: |
-            platforms/android/app/build/outputs/apk/release/app-release-*.apk
-            apk.sha256
-            apk-signed.sha256
-            archlinuxarm-rootfs.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
- /tmp/arch-rootfs-file-list.txt
-
-          # Android shared/emulated filesystems may reject hard-link creation.
-          # Expand the official archive on the Linux runner, then repack with
-          # --hard-dereference so every archived path is a regular file entry.
-          mkdir -p /tmp/arch-rootfs-unpacked
-          tar --no-same-owner -xzf /tmp/ArchLinuxARM-aarch64-latest.tar.gz \
-            -C /tmp/arch-rootfs-unpacked
-          tar --hard-dereference -czf /tmp/ArchLinuxARM-aarch64-portable.tar.gz \
-            -C /tmp/arch-rootfs-unpacked .
-          gzip -t /tmp/ArchLinuxARM-aarch64-portable.tar.gz
-          tar -tzf /tmp/ArchLinuxARM-aarch64-portable.tar.gz \
-            | grep -q '^./usr/bin/pacman
-          sha256sum platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | tee archlinuxarm-rootfs.sha256
-          echo "Official full rootfs archive:"
-          du -h platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
-
-      - name: Verify the Arch rootfs archive contents
-        run: |
-          set -euo pipefail
-          tar -tzf platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | grep -E '^\./(usr/bin/pacman|etc/pacman.conf|usr/lib/ld-linux-aarch64.so.1)$'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install JavaScript dependencies
-        run: npm ci
-
-      - name: Run unit tests
-        run: npx vitest run
-
-      - name: Run TypeScript checks
-        run: npm run typecheck
-
-      - name: Set up JDK 26
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '26'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      - name: Install Android platform and build tools
-        run: |
-          sdkmanager --licenses
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-          # SDK Manager names API 37's folder android-37.0; Gradle's
-          # compileSdk=37 lookup uses android-37 on some AGP paths.
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
-          fi
-
-      - name: Build paid, ad-SDK-free release APK
-        run: node dev/scripts/android.js p
-
-      - name: Verify APK embeds the complete Arch ARM rootfs
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          test -s "$APK"
-          unzip -Z1 "$APK" | grep -q 'alpine_assets/arm64/alpine.rootfs$'
-          echo "APK size:"
-          du -h "$APK"
-          sha256sum "$APK" | tee apk.sha256
-
-      - name: Sign release APK (custom keystore or default debug-style key)
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          KEYSTORE="$RUNNER_TEMP/acode-release.jks"
-          SIGNED=platforms/android/app/build/outputs/apk/release/app-release-signed.apk
-          if [[ -z "${ANDROID_KEYSTORE_BASE64}" && -z "${ANDROID_KEYSTORE_PASSWORD}" && -z "${ANDROID_KEY_ALIAS}" && -z "${ANDROID_KEY_PASSWORD}" ]]; then
-            echo "No custom keystore configured; generating an Android-debug-style default keystore for this build."
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            SIGNING_ALIAS=androiddebugkey
-            SIGNING_STORE_PASSWORD=android
-            SIGNING_KEY_PASSWORD=android
-          elif [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            chmod 600 "$KEYSTORE"
-            SIGNING_ALIAS="$ANDROID_KEY_ALIAS"
-            SIGNING_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
-            SIGNING_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
-          else
-            echo "::error::Configure all four signing secrets, or leave all four unset to use the temporary default debug-style key."
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-key-alias "$SIGNING_ALIAS" \
-            --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
-            --key-pass "pass:$SIGNING_KEY_PASSWORD" \
-            --out "$SIGNED" "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$SIGNED"
-          sha256sum "$SIGNED" | tee apk-signed.sha256
-          rm -f "$KEYSTORE"
-
-      - name: Upload APK and rootfs checksums
-        uses: actions/upload-artifact@v4
-        with:
-          name: Acode-ArchLinuxARM-Android-APK
-          path: |
-            platforms/android/app/build/outputs/apk/release/app-release-*.apk
-            apk.sha256
-            apk-signed.sha256
-            archlinuxarm-rootfs.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-
-          install -m 0644 /tmp/ArchLinuxARM-aarch64-portable.tar.gz \
-            platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
-          sha256sum platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | tee archlinuxarm-rootfs.sha256
-          echo "Official full rootfs archive:"
-          du -h platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs
-
-      - name: Verify the Arch rootfs archive contents
-        run: |
-          set -euo pipefail
-          tar -tzf platforms/android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs \
-            | grep -E '^\./(usr/bin/pacman|etc/pacman.conf|usr/lib/ld-linux-aarch64.so.1)$'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install JavaScript dependencies
-        run: npm ci
-
-      - name: Run unit tests
-        run: npx vitest run
-
-      - name: Run TypeScript checks
-        run: npm run typecheck
-
-      - name: Set up JDK 26
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '26'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      - name: Install Android platform and build tools
-        run: |
-          sdkmanager --licenses
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-          # SDK Manager names API 37's folder android-37.0; Gradle's
-          # compileSdk=37 lookup uses android-37 on some AGP paths.
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
-          fi
-
-      - name: Build paid, ad-SDK-free release APK
-        run: node dev/scripts/android.js p
-
-      - name: Verify APK embeds the complete Arch ARM rootfs
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          test -s "$APK"
-          unzip -Z1 "$APK" | grep -q 'alpine_assets/arm64/alpine.rootfs$'
-          echo "APK size:"
-          du -h "$APK"
-          sha256sum "$APK" | tee apk.sha256
-
-      - name: Sign release APK (custom keystore or default debug-style key)
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          KEYSTORE="$RUNNER_TEMP/acode-release.jks"
-          SIGNED=platforms/android/app/build/outputs/apk/release/app-release-signed.apk
-          if [[ -z "${ANDROID_KEYSTORE_BASE64}" && -z "${ANDROID_KEYSTORE_PASSWORD}" && -z "${ANDROID_KEY_ALIAS}" && -z "${ANDROID_KEY_PASSWORD}" ]]; then
-            echo "No custom keystore configured; generating an Android-debug-style default keystore for this build."
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            SIGNING_ALIAS=androiddebugkey
-            SIGNING_STORE_PASSWORD=android
-            SIGNING_KEY_PASSWORD=android
-          elif [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            chmod 600 "$KEYSTORE"
-            SIGNING_ALIAS="$ANDROID_KEY_ALIAS"
-            SIGNING_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
-            SIGNING_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
-          else
-            echo "::error::Configure all four signing secrets, or leave all four unset to use the temporary default debug-style key."
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-key-alias "$SIGNING_ALIAS" \
-            --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
-            --key-pass "pass:$SIGNING_KEY_PASSWORD" \
-            --out "$SIGNED" "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$SIGNED"
-          sha256sum "$SIGNED" | tee apk-signed.sha256
-          rm -f "$KEYSTORE"
-
-      - name: Upload APK and rootfs checksums
+      - name: Upload APK and checksums
         uses: actions/upload-artifact@v4
         with:
           name: Acode-ArchLinuxARM-Android-APK
