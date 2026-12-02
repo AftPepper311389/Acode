@@ -39,10 +39,10 @@ if [ "$INSTALLING" != true ] && [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
     exec "$@"
 fi
 
-# Android bridge names remain Alpine-compatible for existing community plugins.
-required_packages="bash tzdata wget curl gcc-libs procps-ng tar gzip"
-missing_packages=""
-
+# Validate the bundled Arch Linux ARM rootfs. Installation is intentionally
+# offline: do not initialize pacman keys, synchronize repositories, upgrade
+# the system, or install packages automatically. Users manage packages from
+# the shell after the rootfs has been extracted.
 if ! command -v pacman >/dev/null 2>&1; then
     echo "Invalid Arch Linux ARM rootfs: pacman is missing." >&2
     exit 1
@@ -52,83 +52,27 @@ if [ ! -f "$ALPINE_ROOT/etc/pacman.conf" ]; then
     exit 1
 fi
 
-if [ "$INSTALLING" = true ] || [ "$PREPARE" = true ]; then
-    # Android kernels/PRoot commonly do not expose Landlock. pacman 7 enables
-    # its Landlock + alpm download sandbox by default, which fails in this
-    # environment before it can download or install packages. Disable only
-    # pacman's sandbox; package signature verification remains enabled.
-    if ! grep -Eq '^[[:space:]]*DisableSandbox([[:space:]]|$)' "$ALPINE_ROOT/etc/pacman.conf"; then
-        sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a DisableSandbox' "$ALPINE_ROOT/etc/pacman.conf"
-    fi
+# pacman 7's Landlock sandbox is not available in many Android/PRoot
+# environments. Disable that sandbox only; package signature checks stay on.
+if ! grep -Eq '^[[:space:]]*DisableSandbox([[:space:]]|$)' "$ALPINE_ROOT/etc/pacman.conf"; then
+    sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a DisableSandbox' "$ALPINE_ROOT/etc/pacman.conf"
+fi
 
-    # Prefer official Arch Linux ARM mirrors close to mainland China.
-    # The GeoIP redirect at mirror.archlinuxarm.org can select an unreachable
-    # endpoint for some Chinese mobile networks, so keep several official
-    # mirrors in pacman's fallback order.
-    mkdir -p /etc/pacman.d
-    cat > /etc/pacman.d/mirrorlist <<'MIRRORS'
-## Official Arch Linux ARM mirrors (regional-first fallback order)
-Server = http://tw2.mirror.archlinuxarm.org/$arch/$repo
-Server = http://tw.mirror.archlinuxarm.org/$arch/$repo
-Server = http://de.mirror.archlinuxarm.org/$arch/$repo
-Server = http://mirror.archlinuxarm.org/$arch/$repo
-MIRRORS
-
-    # Mobile connections may be slow or intermittently reset. Disable
-    # pacman's low-speed timeout and serialize downloads for reliability.
-    if ! grep -Eq '^[[:space:]]*DisableDownloadTimeout([[:space:]]|$)' "$ALPINE_ROOT/etc/pacman.conf"; then
-        sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a DisableDownloadTimeout' "$ALPINE_ROOT/etc/pacman.conf"
-    fi
-    if ! grep -Eq '^[[:space:]]*ParallelDownloads[[:space:]]*=' "$ALPINE_ROOT/etc/pacman.conf"; then
-        sed -i '/^[[:space:]]*\[options\][[:space:]]*$/a ParallelDownloads = 1' "$ALPINE_ROOT/etc/pacman.conf"
-    fi
-
-    # The generic Arch ARM image expects systemd-resolved. Acode runs the
-    # userspace under PRoot without systemd, so provide Android's active DNS.
-    if [ -L /etc/resolv.conf ] || [ ! -f /etc/resolv.conf ]; then
-        rm -f /etc/resolv.conf
-        : > /etc/resolv.conf
-        for property in net.dns1 net.dns2 net.dns3 net.dns4; do
-            dns_server=$(getprop "$property" 2>/dev/null)
-            case "$dns_server" in
-                *[!0-9a-fA-F:.]*|"") ;;
-                *) echo "nameserver $dns_server" >> /etc/resolv.conf ;;
-            esac
-        done
-        if [ ! -s /etc/resolv.conf ]; then
-            printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf
-        fi
-    fi
-
-    if [ ! -d "$ALPINE_ROOT/etc/pacman.d/gnupg" ] || [ -z "$(find "$ALPINE_ROOT/etc/pacman.d/gnupg" -type f -print -quit 2>/dev/null)" ]; then
-        pacman-key --init
-        pacman-key --populate archlinuxarm
-    fi
-    # Arch Linux does not support partial upgrades. The bundled rootfs may
-    # contain packages linked against an older OpenSSL ABI, so synchronize
-    # repositories and upgrade the complete system in the same transaction.
-    pacman_ok=false
-    for attempt in 1 2 3; do
-        echo "Synchronizing and upgrading Arch Linux ARM (attempt $attempt/3)..."
-        if pacman -Syu --needed --noconfirm $required_packages; then
-            pacman_ok=true
-            break
-        fi
-        if [ "$attempt" -lt 3 ]; then
-            echo "Package mirror/network request failed; retrying in $((attempt * 5)) seconds..." >&2
-            sleep $((attempt * 5))
-        fi
+# Provide Android's active DNS to the PRoot environment. This does not perform
+# any network requests; it only allows commands explicitly run by the user
+# (such as pacman) to resolve hostnames.
+if [ -L /etc/resolv.conf ] || [ ! -f /etc/resolv.conf ]; then
+    rm -f /etc/resolv.conf
+    : > /etc/resolv.conf
+    for property in net.dns1 net.dns2 net.dns3 net.dns4; do
+        dns_server=$(getprop "$property" 2>/dev/null)
+        case "$dns_server" in
+            *[!0-9a-fA-F:.]*|"") ;;
+            *) echo "nameserver $dns_server" >> /etc/resolv.conf ;;
+        esac
     done
-    if [ "$pacman_ok" != true ]; then
-        echo "Failed to upgrade Arch Linux ARM after 3 attempts. Check network access to the configured official mirrors." >&2
-        exit 1
-    fi
-    for pkg in $required_packages; do
-        pacman -Q "$pkg" >/dev/null 2>&1 || missing_packages="$missing_packages $pkg"
-    done
-    if [ -n "$missing_packages" ]; then
-        echo "Failed to install required Arch Linux ARM packages:$missing_packages" >&2
-        exit 1
+    if [ ! -s /etc/resolv.conf ]; then
+        printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
     fi
 fi
 
