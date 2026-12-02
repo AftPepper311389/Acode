@@ -18,15 +18,15 @@ test("Arch Linux ARM bootstrap is valid POSIX shell", () => {
 	expect(result.status, result.stderr).toBe(0);
 });
 
-test("Android terminal bootstrap uses pacman and official Arch ARM keyring", () => {
+test("Android bootstrap validates Arch rootfs without automatic package operations", () => {
 	expect(script).toContain("command -v pacman");
-	expect(script).toContain("pacman-key --populate archlinuxarm");
-	expect(script).toContain("pacman -Sy --noconfirm");
-	expect(script).toContain("pacman -S --needed --noconfirm");
-	expect(script).toContain("pacman -Syu");
+	expect(script).toContain('"$ALPINE_ROOT/etc/pacman.conf"');
+	expect(script).toContain("Installation is intentionally");
+	expect(script).toContain("Users manage packages from the shell");
+	expect(script).not.toMatch(/^\s*pacman-key\s+--(?:init|populate)\b/m);
+	expect(script).not.toMatch(/^\s*pacman\s+-S(?:y|yu|\s)/m);
 	expect(script).toContain("Welcome to Arch Linux ARM in Acode!");
 	expect(script).toContain("apk compatibility layer (pacman backend)");
-	expect(script).toContain("pacman -S --needed --noconfirm");
 });
 
 test("legacy Alpine-named bridge paths remain available to plugins", () => {
