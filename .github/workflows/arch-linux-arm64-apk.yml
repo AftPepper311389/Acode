@@ -138,7 +138,10 @@ jobs:
           APK=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
           ROOTFS_ENTRY=alpine_assets/arm64/alpine.rootfs
           test -s "$APK"
-          unzip -Z1 "$APK" | grep -Fxq "$ROOTFS_ENTRY"
+          APK_CONTENTS="$RUNNER_TEMP/apk-contents.list"
+          # Avoid a pipefail/SIGPIPE race: grep -q may close unzip early.
+          unzip -Z1 "$APK" > "$APK_CONTENTS"
+          grep -Fxq "$ROOTFS_ENTRY" "$APK_CONTENTS"
           EMBEDDED_ROOTFS="$RUNNER_TEMP/embedded-arch-rootfs.tar.gz"
           unzip -p "$APK" "$ROOTFS_ENTRY" > "$EMBEDDED_ROOTFS"
           python3 - "$EMBEDDED_ROOTFS" <<'PY'
