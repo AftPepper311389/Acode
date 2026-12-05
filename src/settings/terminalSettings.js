@@ -63,6 +63,41 @@ export default function terminalSettings() {
 			category: categories.display,
 		},
 		{
+			key: "terminalBackground",
+			text: "Terminal background media",
+			value: terminalValues.terminalBackgroundName || "Not set",
+			info: "Choose an image, animated GIF, or video (MP4/WebM) as the terminal background.",
+			category: categories.display,
+			chevron: true,
+		},
+		{
+			key: "terminalBackgroundOpacity",
+			text: "Background opacity",
+			value: terminalValues.terminalBackgroundOpacity ?? 35,
+			prompt: "Background opacity (0-100)",
+			promptType: "number",
+			promptOptions: { test(value) { const n = Number(value); return Number.isInteger(n) && n >= 0 && n <= 100; } },
+			info: "Controls media visibility behind terminal text.",
+			category: categories.display,
+		},
+		{
+			key: "terminalBackgroundBlur",
+			text: "Background blur",
+			value: terminalValues.terminalBackgroundBlur ?? 0,
+			prompt: "Background blur (0-20 px)",
+			promptType: "number",
+			promptOptions: { test(value) { const n = Number(value); return Number.isInteger(n) && n >= 0 && n <= 20; } },
+			info: "Adds a subtle blur to the background media.",
+			category: categories.display,
+		},
+		{
+			key: "clearTerminalBackground",
+			text: "Remove terminal background",
+			info: "Restore the normal terminal theme background.",
+			category: categories.display,
+			chevron: true,
+		},
+		{
 			key: "fontFamily",
 			text: strings["terminal:font family"],
 			value: terminalValues.fontFamily,
@@ -293,6 +328,40 @@ export default function terminalSettings() {
 	 */
 	async function callback(key, value) {
 		switch (key) {
+			case "terminalBackground":
+				sdcard.openDocumentFile(
+					(data) => {
+						const mime = (data.type || "").toLowerCase();
+						if (!mime.startsWith("image/") && !mime.startsWith("video/")) {
+						toast("Select an image, GIF, or video file.");
+						return;
+					}
+					const next = {
+						...appSettings.value.terminalSettings,
+						terminalBackgroundUri: data.uri,
+						terminalBackgroundType: mime,
+						terminalBackgroundName: data.filename || "Selected media",
+					};
+					appSettings.update({ terminalSettings: next });
+					updateActiveTerminals("terminalBackground", data.uri);
+					toast("Terminal background updated.");
+				},
+				(error) => {
+					if (!helpers.isCancelled(error)) toast(error.toString());
+				},
+				"*/*",
+				);
+				return;
+			case "clearTerminalBackground": {
+				const next = { ...appSettings.value.terminalSettings };
+				delete next.terminalBackgroundUri;
+				delete next.terminalBackgroundType;
+				delete next.terminalBackgroundName;
+				appSettings.update({ terminalSettings: next });
+				updateActiveTerminals("terminalBackground", "");
+				toast("Terminal background removed.");
+				return;
+			}
 			case "all_file_access":
 				if (ANDROID_SDK_INT >= 30) {
 					system.isManageExternalStorageDeclared((boolStr) => {
