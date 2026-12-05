@@ -200,6 +200,23 @@ async function EditorManager($header, $body) {
 		docSyncTimers.delete(file);
 	}
 
+	function scheduleAutosave(file) {
+		const { autosave } = appSettings.value;
+		if (!file?.uri || !file.isUnsaved || !autosave) return;
+		const timers = getDocSyncTimers(file);
+		if (timers.autosaveTimeout) clearTimeout(timers.autosaveTimeout);
+		timers.autosaveTimeout = setTimeout(() => {
+			timers.autosaveTimeout = null;
+			file.save(AUTO_SAVE)?.catch?.((error) => {
+				warnRecoverable(
+					`Failed to autosave ${file.filename || file.uri}`,
+					error,
+					`autosave-${file.id}`,
+				);
+			});
+		}, autosave);
+	}
+
 	function isCoarsePointerDevice() {
 		if (typeof window !== "undefined") {
 			try {
@@ -2995,12 +3012,14 @@ async function EditorManager($header, $body) {
 		}
 
 		let result;
+		// A load the file started early (EditorFile.preloadLanguage): its
+		// result if it's in, otherwise its promise, rather than another load.
 		const preloaded = file.__cmPreloadedLanguage;
 		file.__cmPreloadedLanguage = null;
 		try {
 			result =
 				preloaded?.loader === langExtFn && preloaded.mode === file.currentMode
-					? preloaded.ext
+					? (preloaded.ext ?? preloaded.promise)
 					: langExtFn();
 		} catch (_) {
 			markLanguageReady(file, languageSignature, true);
@@ -3429,6 +3448,7 @@ async function EditorManager($header, $body) {
 		isCodeMirror: true,
 		addFile,
 		readOnlyCompartment,
+		scheduleAutosave,
 		getFile,
 		getFilePane,
 		getPaneFiles,
@@ -3977,19 +3997,7 @@ async function EditorManager($header, $body) {
 				manager.emit("update", "file-changed");
 				toggleProblemButton();
 
-				const { autosave } = appSettings.value;
-				if (file.uri && file.isUnsaved && autosave) {
-					timers.autosaveTimeout = setTimeout(() => {
-						timers.autosaveTimeout = null;
-						file.save(AUTO_SAVE)?.catch?.((error) => {
-							warnRecoverable(
-								`Failed to autosave ${file.filename || file.uri}`,
-								error,
-								`autosave-${file.id}`,
-							);
-						});
-					}, autosave);
-				}
+				scheduleAutosave(file);
 
 				file.markChanged = true;
 			}, TIMEOUT_VALUE);

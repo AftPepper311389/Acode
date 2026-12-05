@@ -140,7 +140,7 @@ for arg in "$@"; do
 done
 
 if [ "$FAILSAFE" = true ] && [ "$INSTALLING" != true ]; then
-    echo "$$" > "$PREFIX/pid"
+    echo "$" > "$PREFIX/pid"
 
     LINKER="/system/bin/linker64"
     ARCH="$(uname -m)"
@@ -149,6 +149,26 @@ if [ "$FAILSAFE" = true ] && [ "$INSTALLING" != true ]; then
     fi
 
     exec "$LINKER" "$PREFIX/axs" -c "sh"
+elif [ "$INSTALLING" = true ]; then
+    # Installation only prepares the rootfs; it does not start a terminal server.
+    exec "$PROOT" $ARGS /bin/sh "$PREFIX/init-alpine.sh" --installing
+elif [ "$PREPARE" = true ]; then
+    # Explicit prepare mode is used by setup and diagnostics without starting AXS.
+    exec "$PROOT" $ARGS /bin/sh "$PREFIX/init-alpine.sh" --prepare
 else
-    exec "$PROOT" $ARGS /bin/sh "$PREFIX/init-alpine.sh" "$@"
+    # Prepare Arch while outside the interactive session. AXS must start on
+    # Android itself so it allocates the PTY in Android's /dev/pts namespace.
+    "$PROOT" $ARGS /bin/sh "$PREFIX/init-alpine.sh" --prepare || exit $?
+
+    # AXS creates the PTY first; this wrapper then enters PRoot as the PTY child.
+    # Starting AXS from inside PRoot can leave the nested shell without a
+    # controlling terminal, breaking readline keys and pacman's progress UI.
+    cat > "$PREFIX/axs-shell.sh" <<EOF
+#!/system/bin/sh
+exec "$PROOT" $ARGS /bin/bash --rcfile /initrc -i
+EOF
+    chmod 755 "$PREFIX/axs-shell.sh"
+    chmod +x "$PREFIX/axs"
+    echo "$" > "$PREFIX/pid"
+    exec "$PREFIX/axs" -c "$PREFIX/axs-shell.sh"
 fi

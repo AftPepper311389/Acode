@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/arch-arm64-full-rootfs
+      - fix/pty-host-side-and-acode-1.13.8
   workflow_dispatch:
 
 permissions:
@@ -21,6 +22,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate Android terminal startup scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n platforms/android/app/src/main/assets/init-sandbox.sh
+          bash -n platforms/android/app/src/main/assets/init-alpine.sh
+          grep -Fq 'exec "$PREFIX/axs" -c "$PREFIX/axs-shell.sh"' platforms/android/app/src/main/assets/init-sandbox.sh
+          grep -Fq 'exec "$PROOT" $ARGS /bin/bash --rcfile /initrc -i' platforms/android/app/src/main/assets/init-sandbox.sh
+          if grep -Fq '"$PREFIX/axs" -c "bash --rcfile /initrc -i"' platforms/android/app/src/main/assets/init-alpine.sh; then
+            echo "::error::AXS must not be launched from inside PRoot"
+            exit 1
+          fi
 
       - name: Install build dependencies
         run: |
