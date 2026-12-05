@@ -69,6 +69,7 @@ export default class TerminalComponent {
 		this.imageAddon = null;
 		this.ligaturesAddon = null;
 		this.container = null;
+		this.backgroundMediaElement = null;
 		this.websocket = null;
 		this.pid = null;
 		this.isConnected = false;
@@ -1266,14 +1267,61 @@ export default class TerminalComponent {
 		this.updateBackgroundColor();
 	}
 
-	/** Keep xterm's viewport chrome aligned with the active theme. */
+	/** Keep xterm transparent over an optional user-selected media background. */
 	updateBackgroundColor() {
-		const background = this.terminal?.options.theme?.background;
-		if (!background) return;
+		const settings = getTerminalSettings();
+		const mediaUri = settings.terminalBackgroundUri;
+		const baseBackground = this.options.theme?.background || "#101014";
+		const background = mediaUri ? "rgba(0, 0, 0, 0)" : baseBackground;
 
-		if (this.container) this.container.style.background = background;
+		if (this.container) {
+			this.container.style.background = mediaUri ? baseBackground : background;
+			if (mediaUri) {
+				if (!this.backgroundMediaElement) {
+					const isVideo = (settings.terminalBackgroundType || "").startsWith("video/");
+					const media = document.createElement(isVideo ? "video" : "div");
+					media.className = "terminal-background-media";
+					media.setAttribute("aria-hidden", "true");
+					Object.assign(media.style, {
+						position: "absolute", inset: "0", width: "100%", height: "100%",
+						zIndex: "0", pointerEvents: "none", objectFit: "cover",
+					});
+					this.container.insertBefore(media, this.container.firstChild);
+					this.backgroundMediaElement = media;
+				}
+				const media = this.backgroundMediaElement;
+				const isVideo = media.tagName === "VIDEO";
+				if (isVideo) {
+					media.muted = true;
+					media.loop = true;
+					media.autoplay = true;
+					media.playsInline = true;
+					if (media.src !== mediaUri) {
+						media.src = mediaUri;
+						media.play?.().catch((error) => console.warn("Terminal background video playback failed:", error));
+					}
+				} else {
+					media.style.backgroundImage = `url("${mediaUri}")`;
+					media.style.backgroundSize = "cover";
+					media.style.backgroundPosition = "center";
+					media.style.backgroundRepeat = "no-repeat";
+				}
+				media.style.opacity = String(Math.max(0, Math.min(100, Number(settings.terminalBackgroundOpacity ?? 35))) / 100);
+				media.style.filter = `blur(${Math.max(0, Math.min(20, Number(settings.terminalBackgroundBlur || 0)))}px)`;
+				if (this.terminal?.element) this.terminal.element.style.position = "relative";
+			} else if (this.backgroundMediaElement) {
+				this.backgroundMediaElement.remove();
+				this.backgroundMediaElement = null;
+			}
+		}
+		if (this.terminal) {
+			this.terminal.options.theme = { ...this.options.theme, background };
+		}
 		if (this.terminal?.element) {
 			this.terminal.element.style.backgroundColor = background;
+			this.terminal.element.querySelectorAll(".xterm-viewport, .xterm-screen").forEach((element) => {
+				element.style.backgroundColor = "transparent";
+			});
 		}
 	}
 
