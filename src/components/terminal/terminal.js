@@ -1428,7 +1428,7 @@ export default class TerminalComponent {
 	 */
 	increaseFontSize() {
 		const currentSize = this.terminal.options.fontSize;
-		const newSize = Math.min(currentSize + 1, 24); // Max font size 24
+		const newSize = Math.min(currentSize + 1, 48); // Max font size 48
 		this.updateFontSize(newSize);
 	}
 
@@ -1437,7 +1437,7 @@ export default class TerminalComponent {
 	 */
 	decreaseFontSize() {
 		const currentSize = this.terminal.options.fontSize;
-		const newSize = Math.max(currentSize - 1, 8); // Min font size 8
+		const newSize = Math.max(currentSize - 1, 1); // Min font size 1
 		this.updateFontSize(newSize);
 	}
 
