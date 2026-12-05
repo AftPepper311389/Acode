@@ -1,4 +1,7 @@
 export LD_LIBRARY_PATH=$PREFIX
+# Set terminal capabilities before AXS spawns Bash so readline and pacman
+# initialize against the xterm.js terminal from the start.
+export TERM=xterm-256color
 
 mkdir -p "$PREFIX/tmp"
 mkdir -p "$PREFIX/alpine/tmp"
