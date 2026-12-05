@@ -106,7 +106,6 @@ fi
 
 
 
-    echo "$$" > "$PREFIX/pid"
     chmod +x "$PREFIX/axs"
 
     if [ ! -e "$ALPINE_ROOT/etc/acode_motd" ]; then
@@ -417,8 +416,7 @@ fi
 
 chmod +x "$ALPINE_ROOT/initrc"
 
-# --prepare only sets up the environment; the caller serves the terminals
-if [ "$FAILSAFE" != true ] && [ "$PREPARE" != true ]; then
-    #everytime a terminal is started initrc will run
-    "$PREFIX/axs" -c "bash --rcfile /initrc -i"
-fi
+# The interactive AXS server is started by init-sandbox.sh on Android,
+# outside PRoot. Its PTY child enters PRoot through axs-shell.sh so the shell
+# inherits a real Android controlling terminal. This script only prepares
+# the Arch root filesystem.

@@ -143,3 +143,8 @@ The iOS application remains part of the upstream Acode codebase. The Arch Linux 
 Acode is based on the open-source [Acode-Foundation/Acode](https://github.com/Acode-Foundation/Acode) project and retains its upstream license and notices. This fork's Android-specific changes are maintained in this repository.
 
 See [license.txt](license.txt) for the license text. Please retain upstream attribution and comply with the licenses of all bundled components.
+
+
+## Terminal PTY architecture
+
+The Android AXS server is started in the Android app process, outside PRoot. It allocates the interactive PTY using Android's native pseudo-terminal devices, then launches a small wrapper as the PTY child to enter the Arch root filesystem through PRoot. This preserves the controlling terminal for Bash readline, cursor-key history, and pacman's interactive transfer progress display.
