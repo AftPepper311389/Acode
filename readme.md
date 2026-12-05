@@ -1,94 +1,145 @@
-# Acode - Code Editor for Android and iOS
+# Acode — Android ARM64 + Arch Linux ARM
 
 <p align="center">
-  <img src='res/logo_1.png' width='250'>
+  <img src="res/logo_1.png" width="180" alt="Acode logo">
 </p>
 
-[![](https://img.shields.io/endpoint?logo=telegram&label=Acode&style=flat&url=https%3A%2F%2Facode.app%2Fapi%2Ftelegram-members-count)](https://t.me/foxdebug_acode) [![](https://dcbadge.limes.pink/api/server/https://discord.gg/vVxVWYUAWD?style=flat)](https://discord.gg/vVxVWYUAWD)
+<p align="center">
+  Acode is a powerful code editor for Android and iOS. This fork focuses on a self-contained Android terminal powered by the official Arch Linux ARM AArch64 root filesystem.
+</p>
 
-## • Overview
+[![Arch Linux ARM Android APK](https://github.com/AftPepper311389/Acode/actions/workflows/arch-linux-arm64-apk.yml/badge.svg)](https://github.com/AftPepper311389/Acode/actions/workflows/arch-linux-arm64-apk.yml)
 
-Welcome to Acode Editor - a powerful and versatile code editor for Android phones and tablets, iPhone and iPad. Whether you're working on HTML, CSS, JavaScript, or other programming languages, Acode empowers you to code on-the-go with confidence.
+---
 
-Acode is a web app running in a native WebView shell, with its own native service bridge. Both platforms share the same editor, settings and plugin APIs: Android uses Java/Kotlin native services, and iOS uses Swift native services.
+## Overview
 
-## • Features
+Acode is a mobile code editor with a WebView-based application UI and native platform services. This repository retains the upstream Acode editor and plugin architecture while carrying Android-specific changes.
 
-- Edit and create websites, and instantly preview them in a browser.
-- Seamlessly modify source files for various languages like Python, Java, JavaScript, and more.
-- Built-in javascript console
-- S/FTP and SSH terminal integration
-- Built-in terminal (Arch Linux ARM on Android; Alpine Linux on iOS)
-- Enjoy multi-language editing support with easy management tools.
-- Enjoy a large collections of community plugins to enhance your coding experience.
+The main Android target of this fork is a **single APK with an embedded Arch Linux ARM environment**. The Linux environment runs on ARM64 Android through PRoot; it does not require root access and does not use QEMU CPU emulation.
 
-## • Installation
+## Android terminal
 
-You can get Acode Editor from popular platforms:
+| Component | Implementation |
+| --- | --- |
+| Distribution | Official Arch Linux ARM |
+| Architecture | AArch64 / ARM64 |
+| Runtime | Native ARM64 userspace through PRoot |
+| Root access | Not required |
+| Packaging | Root filesystem bundled inside the Android APK |
+| Package manager | pacman |
+| First launch | Extracts and prepares the bundled root filesystem |
 
-[<img src="https://play.google.com/intl/en_us/badges/images/generic/en-play-badge.png" alt="Get it on Google Play" height="60">](https://play.google.com/store/apps/details?id=com.foxdebug.acodefree) [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"/>](https://www.f-droid.org/packages/com.foxdebug.acode/) [<img src="https://upload.wikimedia.org/wikipedia/commons/3/3c/Download_on_the_App_Store_Badge.svg" alt="Download on the App Store" height="40">](https://apps.apple.com/app/id6815644799)
+### First launch and package setup
 
-## • Project Structure
+The initial setup extracts the bundled root filesystem and prepares the terminal environment. It intentionally does **not** automatically initialize pacman keys, refresh package databases, upgrade the system, or install additional packages.
 
-<pre>
-Acode/
-|
-|- src/                   - Application source, index.html, language files, and resources
-|  |- native/             - TypeScript native APIs and shared bridge
-|  |- platforms/          - Android and iOS bridge transports
-|
-|- platforms/android/     - Native Android app, services, resources, and Gradle wrapper
-|- platforms/ios/         - iOS app, native services (runner/lib), terminal runtime, and tests
-|
-|- tests/                 - Unit tests (Vitest)
-|- docs/                  - Platform notes (iOS port, iOS advertising)
-|- dev/                   - CLI tools for building, string manipulation, and more
-</pre>
+After opening the terminal, configure your preferred Arch Linux ARM mirror and initialize/update pacman yourself. For example, once networking and repository configuration are ready:
 
-Rspack builds `src/` into `platforms/android/app/src/main/assets/bundle/` or
-`platforms/ios/runner/bundle/`. These generated directories are git-ignored and
-contain the HTML, static assets, and compiled scripts.
-
-## • Multi-language Support
-
-Enhance Acode's capabilities by adding new languages easily. Just create a file with the language code (e.g., en-us for English) in [`src/lang/`](src/lang/) and include it in [`src/lib/lang.js`](src/lib/lang.js). Manage strings across languages effortlessly using utility commands:
-
-```shell
-npm run lang add
-npm run lang remove
-npm run lang search
-npm run lang update
+```sh
+pacman-key --init
+pacman-key --populate archlinuxarm
+pacman -Syu
 ```
 
-## • Contributing & Building the Application
+Package availability and repository configuration are controlled by Arch Linux ARM and the mirror you choose.
 
-Clone the repository, then install dependencies with `npm ci`. Build scripts live in `dev/`.
+### Terminal appearance
 
-- **Android:** set `package.json.androidPackageId` to `com.foxdebug.acode` (paid) or `com.foxdebug.acodefree` (free), then run `npm run build -- dev apk`. Paid builds exclude Ad SDKs. This fork's Android ARM64 build embeds the complete official Arch Linux ARM AArch64 rootfs; the native PRoot bridge and legacy plugin-facing terminal APIs remain compatible. GitHub Actions downloads the official rolling rootfs and builds the APK on a hosted ARM64 runner. Android builds use Java 26, the Gradle 9.8 RC3 wrapper and Android Gradle Plugin 9.4.1.
-- **iOS:** copy `platforms/ios/Config.xcconfig.example` to `platforms/ios/Config.xcconfig` on a new checkout and keep only local signing settings in it. Then run `npm run build -- ios dev` for a simulator build, or `npm run dev:ios -- --target=<simulator-UUID>` for live reload. iOS has one free app whose bundle ID comes from `package.json.appleAppId`, built with the `runner` scheme. Version, build number, display name and bundle ID are synced into the Xcode project from `package.json` by `dev/sync.js` on every build.
+The Android terminal includes configurable font sizing and terminal background media options:
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed setup, build and test instructions, [docs/ios-port.md](docs/ios-port.md) for iOS platform notes, and [docs/ios-advertising.md](docs/ios-advertising.md) for the iOS advertising setup.
+- Adjust terminal font size over a wide range.
+- Choose an image or animated GIF as the terminal background.
+- Choose a video background where supported by the Android WebView.
+- Adjust background opacity and blur.
+- Clear the selected background and return to the normal terminal theme.
 
-The iOS terminal continues to run ARM64 Alpine Linux in an emulator behind the same terminal UI and AXS server. The Android terminal runs Arch Linux ARM through native ARM64 PRoot (no QEMU). See [its runtime sources, build requirements, and compatibility limits](platforms/ios/Alpine/README.md).
+Media playback and rendering can depend on Android version, WebView implementation, file-provider permissions, and device capabilities.
 
-## • Contributors
+## Download
 
-<a href="https://github.com/Acode-Foundation/Acode/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Acode-Foundation/Acode" />
-</a>
+Download the **individual APK** from the repository's [Releases](https://github.com/AftPepper311389/Acode/releases) page. Look for the asset named:
 
-## • Developing a Plugin for Acode
+`app-release-signed.apk`
 
-For comprehensive documentation on creating plugins for Acode Editor, visit the [repository](https://github.com/Acode-Foundation/acode-plugin).
+The workflow also publishes separate SHA-256 checksum files. Verify the downloaded APK with the corresponding `apk-signed.sha256` asset when desired.
 
-For plugin development information, refer to: [Acode Plugin Documentation](https://docs.acode.app/)
+Builds are published as prereleases by the Arch Linux ARM Android APK workflow. The latest successful release is not necessarily the latest commit; check the workflow run and release commit before installing.
 
-## Star History
+## Build with GitHub Actions
 
-<a href="https://star-history.com/#Acode-Foundation/Acode&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Acode-Foundation/Acode&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Acode-Foundation/Acode&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Acode-Foundation/Acode&type=Date" />
- </picture>
-</a>
+This project builds the Android APK on GitHub-hosted runners. No local Android build environment is required when using the published workflow.
+
+1. Open [Actions → Arch Linux ARM Android APK](https://github.com/AftPepper311389/Acode/actions/workflows/arch-linux-arm64-apk.yml).
+2. Select **Run workflow** to build the current `main` branch, or push a commit to a configured branch.
+3. Wait for the rootfs verification, tests, type checks, Android build, APK verification, and signing steps to finish.
+4. Open the generated prerelease on the [Releases page](https://github.com/AftPepper311389/Acode/releases).
+5. Download `app-release-signed.apk` directly.
+
+The workflow downloads the official Arch Linux ARM AArch64 rootfs, verifies its upstream signature, normalizes the archive for Android extraction, embeds it in the APK, and checks the packaged rootfs before publishing.
+
+### Signing
+
+The workflow supports repository Actions secrets for a custom release keystore:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+Configure all four secrets together. If none are configured, the workflow generates a temporary default signing key for that build. A default-generated key changes between builds, so APKs signed that way cannot be used as seamless in-place updates over one another; uninstalling the previous build may be necessary.
+
+## Core Acode features
+
+- Code editing for HTML, CSS, JavaScript, Python, and many other languages.
+- File and project management.
+- Built-in JavaScript console and browser preview.
+- Syntax highlighting and multi-language support.
+- Plugin support and extensible editor APIs.
+- Terminal integration and Android Arch Linux ARM environment.
+
+## Repository layout
+
+```text
+Acode/
+├── .github/workflows/       GitHub Actions workflows
+├── src/                     Shared editor UI, settings, languages and plugins
+├── platforms/android/       Android app, native services and bundled assets
+├── platforms/ios/            iOS app and native services
+├── tests/                   Unit tests
+├── docs/                    Platform documentation
+└── dev/                     Build and development scripts
+```
+
+The Android Arch Linux ARM rootfs is staged under:
+
+`platforms/android/app/src/store/assets/alpine_assets/arm64/`
+
+The legacy directory name is retained for compatibility with the existing asset-loading code; the Android payload is Arch Linux ARM, not Alpine Linux.
+
+## Development
+
+Install the JavaScript dependencies:
+
+```sh
+npm ci
+```
+
+Run the unit tests and TypeScript checks:
+
+```sh
+npx vitest run
+npm run typecheck
+```
+
+For detailed upstream development guidance, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## iOS
+
+The iOS application remains part of the upstream Acode codebase. The Arch Linux ARM PRoot environment described above is an **Android-only** customization; it does not replace the iOS terminal runtime.
+
+## Credits and license
+
+Acode is based on the open-source [Acode-Foundation/Acode](https://github.com/Acode-Foundation/Acode) project and retains its upstream license and notices. This fork's Android-specific changes are maintained in this repository.
+
+See [license.txt](license.txt) for the license text. Please retain upstream attribution and comply with the licenses of all bundled components.
