@@ -521,6 +521,11 @@ export async function updateActiveTerminals(key, value) {
 			const terminalOptions = {};
 
 			switch (key) {
+				case "terminalBackground":
+				case "terminalBackgroundOpacity":
+				case "terminalBackgroundBlur":
+					tab.terminalComponent.updateBackgroundColor();
+					break;
 				case "fontSize":
 					tab.terminalComponent.terminal.options.fontSize = value;
 					break;
