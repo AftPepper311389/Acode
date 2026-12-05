@@ -76,7 +76,12 @@ export default function terminalSettings() {
 			value: terminalValues.terminalBackgroundOpacity ?? 35,
 			prompt: "Background opacity (0-100)",
 			promptType: "number",
-			promptOptions: { test(value) { const n = Number(value); return Number.isInteger(n) && n >= 0 && n <= 100; } },
+			promptOptions: {
+				test(value) {
+					const n = Number(value);
+					return Number.isInteger(n) && n >= 0 && n <= 100;
+				},
+			},
 			info: "Controls media visibility behind terminal text.",
 			category: categories.display,
 		},
@@ -86,7 +91,12 @@ export default function terminalSettings() {
 			value: terminalValues.terminalBackgroundBlur ?? 0,
 			prompt: "Background blur (0-20 px)",
 			promptType: "number",
-			promptOptions: { test(value) { const n = Number(value); return Number.isInteger(n) && n >= 0 && n <= 20; } },
+			promptOptions: {
+				test(value) {
+					const n = Number(value);
+					return Number.isInteger(n) && n >= 0 && n <= 20;
+				},
+			},
 			info: "Adds a subtle blur to the background media.",
 			category: categories.display,
 		},
@@ -333,24 +343,25 @@ export default function terminalSettings() {
 					(data) => {
 						const mime = (data.type || "").toLowerCase();
 						if (!mime.startsWith("image/") && !mime.startsWith("video/")) {
-						toast("Select an image, GIF, or video file.");
-						return;
-					}
-					const next = {
-						...appSettings.value.terminalSettings,
-						terminalBackgroundUri: data.uri,
-						terminalBackgroundType: mime,
-						terminalBackgroundName: data.filename || "Selected media",
-					};
-					appSettings.update({ terminalSettings: next });
-					updateActiveTerminals("terminalBackground", data.uri);
-					toast("Terminal background updated.");
-				},
-				(error) => {
-					if (!helpers.isCancelled(error)) toast(error.toString());
-				},
-				"*/*",
+							toast("Select an image, GIF, or video file.");
+							return;
+						}
+						const next = {
+							...appSettings.value.terminalSettings,
+							terminalBackgroundUri: data.uri,
+							terminalBackgroundType: mime,
+							terminalBackgroundName: data.filename || "Selected media",
+						};
+						appSettings.update({ terminalSettings: next });
+						updateActiveTerminals("terminalBackground", data.uri);
+						toast("Terminal background updated.");
+					},
+					(error) => {
+						if (!helpers.isCancelled(error)) toast(error.toString());
+					},
+					"*/*",
 				);
+
 				return;
 			case "clearTerminalBackground": {
 				const next = { ...appSettings.value.terminalSettings };
