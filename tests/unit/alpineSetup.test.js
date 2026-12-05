@@ -49,7 +49,5 @@ test("AXS allocates the Android PTY before entering the Arch PRoot", () => {
 	expect(sandboxScript).toContain(
 		'exec "$PROOT" $ARGS /bin/bash --rcfile /initrc -i',
 	);
-	expect(script).not.toContain(
-		'"$PREFIX/axs" -c "bash --rcfile /initrc -i"',
-	);
+	expect(script).not.toContain('"$PREFIX/axs" -c "bash --rcfile /initrc -i"');
 });
