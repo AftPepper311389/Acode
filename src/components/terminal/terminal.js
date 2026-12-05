@@ -16,11 +16,11 @@ import {
 	getEffectiveKeyBindings,
 	getResolvedKeyBindingsVersion,
 } from "cm/commandRegistry";
-import openTerminalLink from "./openTerminalLink";
 import fonts from "lib/fonts";
 import appSettings from "lib/settings";
 import { quotePosixShellArg } from "utils/shell";
 import LigaturesAddon from "./ligatures";
+import openTerminalLink from "./openTerminalLink";
 import {
 	DEFAULT_TERMINAL_SETTINGS,
 	getTerminalSettings,
@@ -1272,13 +1272,20 @@ export default class TerminalComponent {
 			this.container.style.background = mediaUri ? baseBackground : background;
 			if (mediaUri) {
 				if (!this.backgroundMediaElement) {
-					const isVideo = (settings.terminalBackgroundType || "").startsWith("video/");
+					const isVideo = (settings.terminalBackgroundType || "").startsWith(
+						"video/",
+					);
 					const media = document.createElement(isVideo ? "video" : "div");
 					media.className = "terminal-background-media";
 					media.setAttribute("aria-hidden", "true");
 					Object.assign(media.style, {
-						position: "absolute", inset: "0", width: "100%", height: "100%",
-						zIndex: "0", pointerEvents: "none", objectFit: "cover",
+						position: "absolute",
+						inset: "0",
+						width: "100%",
+						height: "100%",
+						zIndex: "0",
+						pointerEvents: "none",
+						objectFit: "cover",
 					});
 					this.container.insertBefore(media, this.container.firstChild);
 					this.backgroundMediaElement = media;
@@ -1292,7 +1299,14 @@ export default class TerminalComponent {
 					media.playsInline = true;
 					if (media.src !== mediaUri) {
 						media.src = mediaUri;
-						media.play?.().catch((error) => console.warn("Terminal background video playback failed:", error));
+						media
+							.play?.()
+							.catch((error) =>
+								console.warn(
+									"Terminal background video playback failed:",
+									error,
+								),
+							);
 					}
 				} else {
 					media.style.backgroundImage = `url("${mediaUri}")`;
@@ -1300,9 +1314,15 @@ export default class TerminalComponent {
 					media.style.backgroundPosition = "center";
 					media.style.backgroundRepeat = "no-repeat";
 				}
-				media.style.opacity = String(Math.max(0, Math.min(100, Number(settings.terminalBackgroundOpacity ?? 35))) / 100);
+				media.style.opacity = String(
+					Math.max(
+						0,
+						Math.min(100, Number(settings.terminalBackgroundOpacity ?? 35)),
+					) / 100,
+				);
 				media.style.filter = `blur(${Math.max(0, Math.min(20, Number(settings.terminalBackgroundBlur || 0)))}px)`;
-				if (this.terminal?.element) this.terminal.element.style.position = "relative";
+				if (this.terminal?.element)
+					this.terminal.element.style.position = "relative";
 			} else if (this.backgroundMediaElement) {
 				this.backgroundMediaElement.remove();
 				this.backgroundMediaElement = null;
@@ -1313,9 +1333,11 @@ export default class TerminalComponent {
 		}
 		if (this.terminal?.element) {
 			this.terminal.element.style.backgroundColor = background;
-			this.terminal.element.querySelectorAll(".xterm-viewport, .xterm-screen").forEach((element) => {
-				element.style.backgroundColor = "transparent";
-			});
+			this.terminal.element
+				.querySelectorAll(".xterm-viewport, .xterm-screen")
+				.forEach((element) => {
+					element.style.backgroundColor = "transparent";
+				});
 		}
 	}
 
