@@ -56,7 +56,7 @@ export default function terminalSettings() {
 			promptOptions: {
 				test(value) {
 					value = Number.parseInt(value);
-					return value >= 8 && value <= 32;
+					return value >= 1 && value <= 48;
 				},
 			},
 			info: strings["info-fontSize"],
