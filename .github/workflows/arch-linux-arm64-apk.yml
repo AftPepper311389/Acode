@@ -30,7 +30,7 @@ jobs:
           bash -n platforms/android/app/src/main/assets/init-sandbox.sh
           bash -n platforms/android/app/src/main/assets/init-alpine.sh
           grep -Fq 'export TERM=xterm-256color' platforms/android/app/src/main/assets/init-sandbox.sh
-          grep -Fq 'exec "$PREFIX/axs" -c "$PREFIX/axs-shell.sh"' platforms/android/app/src/main/assets/init-sandbox.sh
+          grep -Fq 'exec "$PREFIX/axs" -c "/system/bin/sh $PREFIX/axs-shell.sh"' platforms/android/app/src/main/assets/init-sandbox.sh
           grep -Fq 'exec "$PROOT" $ARGS /bin/bash --rcfile /initrc -i' platforms/android/app/src/main/assets/init-sandbox.sh
           if grep -Fq '"$PREFIX/axs" -c "bash --rcfile /initrc -i"' platforms/android/app/src/main/assets/init-alpine.sh; then
             echo "::error::AXS must not be launched from inside PRoot"
