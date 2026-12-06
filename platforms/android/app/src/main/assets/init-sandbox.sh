@@ -140,6 +140,9 @@ for arg in "$@"; do
         --installing)
             INSTALLING=true
             ;;
+        --prepare)
+            PREPARE=true
+            ;;
     esac
 done
 
