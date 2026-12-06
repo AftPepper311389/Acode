@@ -44,7 +44,7 @@ test("legacy Alpine-named bridge paths remain available to plugins", () => {
 test("AXS allocates the Android PTY before entering the Arch PRoot", () => {
 	expect(sandboxScript).toContain("export TERM=xterm-256color");
 	expect(sandboxScript).toContain(
-		'exec "$PREFIX/axs" -c "$PREFIX/axs-shell.sh"',
+		'exec "$PREFIX/axs" -c "/system/bin/sh $PREFIX/axs-shell.sh"',
 	);
 	expect(sandboxScript).toContain(
 		'exec "$PROOT" $ARGS /bin/bash --rcfile /initrc -i',
