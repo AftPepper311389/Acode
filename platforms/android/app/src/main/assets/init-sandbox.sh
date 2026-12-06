@@ -130,6 +130,7 @@ ARGS="$ARGS -L"
 
 FAILSAFE=false
 INSTALLING=false
+PREPARE=false
 
 for arg in "$@"; do
     case "$arg" in
@@ -143,7 +144,7 @@ for arg in "$@"; do
 done
 
 if [ "$FAILSAFE" = true ] && [ "$INSTALLING" != true ]; then
-    echo "$" > "$PREFIX/pid"
+    printf '%s\n' "$" > "$PREFIX/pid"
 
     LINKER="/system/bin/linker64"
     ARCH="$(uname -m)"
@@ -172,6 +173,6 @@ exec "$PROOT" $ARGS /bin/bash --rcfile /initrc -i
 EOF
     chmod 755 "$PREFIX/axs-shell.sh"
     chmod +x "$PREFIX/axs"
-    echo "$" > "$PREFIX/pid"
+    printf '%s\n' "$" > "$PREFIX/pid"
     exec "$PREFIX/axs" -c "$PREFIX/axs-shell.sh"
 fi
