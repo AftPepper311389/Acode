@@ -174,5 +174,5 @@ EOF
     chmod 755 "$PREFIX/axs-shell.sh"
     chmod +x "$PREFIX/axs"
     printf '%s\n' "$$" > "$PREFIX/pid"
-    exec "$PREFIX/axs" -c "$PREFIX/axs-shell.sh"
+    exec "$PREFIX/axs" -c "/system/bin/sh $PREFIX/axs-shell.sh"
 fi
