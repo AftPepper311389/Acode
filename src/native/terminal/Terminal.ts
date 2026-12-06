@@ -101,7 +101,14 @@ const Terminal = {
 	 * @returns {Promise<void>}
 	 */
 	async stopAxs() {
-		await Executor.execute(`kill -KILL $(cat $PREFIX/pid)`);
+		await Executor.execute(`
+			pid="$(cat "$PREFIX/pid" 2>/dev/null || true)"
+			case "$pid" in
+				""|*[!0-9]*) rm -f "$PREFIX/pid"; exit 0 ;;
+			esac
+			kill -KILL "$pid" 2>/dev/null || true
+			rm -f "$PREFIX/pid"
+		`);
 	},
 	/**
 	 * Checks if the AXS process is currently running.
@@ -122,9 +129,13 @@ const Terminal = {
 			);
 		});
 		if (!pidExists) return false;
-		const result = await Executor.BackgroundExecutor.execute(
-			`kill -0 $(cat $PREFIX/pid) 2>/dev/null && echo "true" || echo "false"`,
-		);
+		const result = await Executor.BackgroundExecutor.execute(`
+			pid="$(cat "$PREFIX/pid" 2>/dev/null || true)"
+			case "$pid" in
+				""|*[!0-9]*) echo false; exit 0 ;;
+			esac
+			kill -0 "$pid" 2>/dev/null && echo true || echo false
+		`);
 		return String(result).toLowerCase() === "true";
 	},
 	/**
